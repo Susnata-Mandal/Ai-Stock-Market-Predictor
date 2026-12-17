@@ -79,10 +79,21 @@ def score(preds: pd.DataFrame) -> pd.DataFrame:
             "auc": _auc(up, g["p_up"].to_numpy()),
             "mae_return": float((g["y"] - g["ret"]).abs().mean()),
             "corr_pred_actual": float(np.corrcoef(g["ret"], g["y"])[0, 1]) if g["ret"].std() > 0 else 0.0,
+            "rank_ic": rank_ic(g),
             "range_coverage_80": float(((g["y"] >= g["q10"]) & (g["y"] <= g["q90"])).mean()),
             "n_predictions": len(g),
         })
     return pd.DataFrame(rows).set_index("model")
+
+
+def rank_ic(g: pd.DataFrame) -> float:
+    """Average daily Spearman correlation between predicted and actual returns
+    across stocks: does the model rank tomorrow's winners above the losers?"""
+    if g["ret"].nunique() < 2:
+        return 0.0
+    ranks = g[["ret", "y"]].groupby(level="Date").rank()
+    ic = ranks.groupby(level="Date").corr().xs("ret", level=1)["y"]
+    return float(ic.fillna(0).mean())
 
 
 def score_by_year(preds: pd.DataFrame) -> pd.DataFrame:

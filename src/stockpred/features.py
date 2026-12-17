@@ -42,7 +42,7 @@ def stock_features(df: pd.DataFrame) -> pd.DataFrame:
     f["volume_z_21"] = (logv - logv.rolling(21).mean()) / logv.rolling(21).std()
     f["dist_52w_high"] = c / c.rolling(252, min_periods=126).max() - 1
     f["dist_52w_low"] = c / c.rolling(252, min_periods=126).min() - 1
-    f["dow"] = df.index.dayofweek.astype(float)
+    f["dow"] = df.index.day_of_week.astype(float)
     f["month"] = df.index.month.astype(float)
     return f
 

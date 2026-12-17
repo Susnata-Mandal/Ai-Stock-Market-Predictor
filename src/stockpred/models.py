@@ -69,7 +69,30 @@ class LightGBMModel:
                            subsample=0.8, subsample_freq=1, colsample_bytree=0.8,
                            reg_lambda=1.0, random_state=seed, verbose=-1, n_jobs=-1)
 
-    def fit(self, X: pd.DataFrame, y: pd.Series):
+    def fit(self, X: pd.DataFrame, y: pd.Series, calib_frac: float = 0.15):
+        """Fit, then widen the quantile band so it covers 80% on held-out recent data.
+
+        This is conformalized quantile regression: tree quantiles are usually too
+        narrow on new data, so the band is stretched by the 80th percentile of the
+        misses seen on the last ``calib_frac`` of training dates.
+        """
+        dates = X.index.get_level_values(0) if isinstance(X.index, pd.MultiIndex) else X.index
+        cut = np.sort(dates.unique())[int(len(dates.unique()) * (1 - calib_frac))]
+        fit_mask = np.asarray(dates < cut)
+        self._fit(X[fit_mask], y[fit_mask])
+        lo, hi = self._raw_band(X[~fit_mask])
+        yc = y[~fit_mask].to_numpy()
+        miss = np.maximum(lo - yc, yc - hi)
+        self.widen = float(np.quantile(miss, QUANTILES[1] - QUANTILES[0])) if len(miss) else 0.0
+        # Final models use all training data; the widening amount is kept.
+        self._fit(X, y)
+        return self
+
+    def _raw_band(self, X):
+        lo, hi = (m.predict(X) for m in self.qs)
+        return np.minimum(lo, hi), np.maximum(lo, hi)
+
+    def _fit(self, X: pd.DataFrame, y: pd.Series):
         import lightgbm as lgb
 
         self.reg = lgb.LGBMRegressor(objective="huber", alpha=float(np.nanstd(y)), **self.params).fit(X, y)
@@ -77,12 +100,11 @@ class LightGBMModel:
         self.qs = [lgb.LGBMRegressor(objective="quantile", alpha=q, **self.params).fit(X, y)
                    for q in QUANTILES]
         self.feature_names = list(X.columns)
-        return self
 
     def predict(self, X: pd.DataFrame) -> pd.DataFrame:
-        lo, hi = (m.predict(X) for m in self.qs)
+        lo, hi = self._raw_band(X)
         return pd.DataFrame({"ret": self.reg.predict(X), "p_up": self.clf.predict_proba(X)[:, 1],
-                             "q10": np.minimum(lo, hi), "q90": np.maximum(lo, hi)}, index=X.index)
+                             "q10": lo - self.widen, "q90": hi + self.widen}, index=X.index)
 
     def importance(self) -> pd.Series:
         imp = self.clf.booster_.feature_importance("gain")
