@@ -80,6 +80,9 @@ except Exception as exc:  # network problems
     st.error(f"Could not download data for {symbol}: {exc}")
     st.stop()
 
+if df.attrs.get("source_note"):
+    st.info(df.attrs["source_note"])
+
 cur = currency_symbol(symbol)
 stats = ind.summary_stats(df)
 

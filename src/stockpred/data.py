@@ -18,6 +18,10 @@ from .config import CACHE_DIR, CACHE_MAX_AGE_HOURS, DEFAULT_START
 
 PRICE_COLUMNS = ["Open", "High", "Low", "Close", "Adj Close", "Volume"]
 
+# Yahoo sometimes keeps only a few days for a BSE listing (e.g. RELIANCE.BO).
+# Below this many rows we use the NSE listing of the same company instead.
+MIN_BSE_ROWS = 250
+
 
 class NoDataError(ValueError):
     """Raised when Yahoo returns no rows for a ticker."""
@@ -92,6 +96,15 @@ def load_prices(
         if df.index.min() <= pd.Timestamp(start) + pd.Timedelta(days=10):
             return df.loc[start:]
     df = download(symbol, start=start)
+    if symbol.endswith(".BO") and len(df) < MIN_BSE_ROWS:
+        nse = symbol[:-3] + ".NS"
+        try:
+            alt = download(nse, start=start)
+        except NoDataError:
+            alt = None
+        if alt is not None and len(alt) > len(df):
+            df = alt
+            df.attrs["source_note"] = f"Yahoo has little BSE history for {symbol}; showing {nse}."
     path.parent.mkdir(parents=True, exist_ok=True)
     df.to_parquet(path)
     return df

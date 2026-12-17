@@ -32,3 +32,19 @@ def test_clean_strips_timezone(prices):
 def test_empty_raises_helpful_error():
     with pytest.raises(NoDataError, match=r"\.NS"):
         clean_prices(pd.DataFrame(), "BADTICKER")
+
+
+def test_bse_falls_back_to_nse_when_history_is_short(monkeypatch, tmp_path, prices):
+    import stockpred.data as data
+
+    monkeypatch.setattr(data, "CACHE_DIR", tmp_path)
+    calls = []
+
+    def fake_download(symbol, start=None, end=None):
+        calls.append(symbol)
+        return prices.tail(1) if symbol.endswith(".BO") else prices
+
+    monkeypatch.setattr(data, "download", fake_download)
+    out = data.load_prices("RELIANCE.BO", start="2024-01-01")
+    assert calls == ["RELIANCE.BO", "RELIANCE.NS"]
+    assert len(out) == len(prices)
