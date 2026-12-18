@@ -1,65 +1,93 @@
 # AI Stock Market Predictor
 
-Forecasts for Indian (NSE, BSE) and US stocks, next-day and longer-term, built with
-machine learning and deep learning and tested honestly on years the models never saw.
+Forecasts for Indian (NSE, BSE) and US stocks, for the next day, week, month and three
+months, built with machine learning (LightGBM) and deep learning (GRU/LSTM), with news
+sentiment, and tested honestly on years the models never saw.
 
 > College project by Susnata, Neel and Shriyank. For learning only, **not financial advice**.
 
-## Status
+## How it fits together
 
-| Phase | What | State |
-| --- | --- | --- |
-| 1 | Clean project, data download and cache, rebuilt analysis app | done |
-| 2 | Baselines, LightGBM, LSTM/GRU, walk-forward evaluation | next |
-| 3 | Prediction, report card, compare and watchlist pages | planned |
-| 4 | Deployment, README screenshots, report material | planned |
+```
+Yahoo Finance ──► src/stockpred (data, features, models, evaluation, sentiment)
+                        │
+          scripts/train.py ──► models/*.joblib
+          scripts/evaluate.py ──► reports/*.csv
+                        │
+                 api/ (FastAPI) ──► web/ (Next.js + React website)
+```
 
-## Run it
+| Folder | What it holds |
+| --- | --- |
+| `src/stockpred/` | Python package: tickers, data download and cache, indicators, features, models, deep learning, evaluation, sentiment, forecasting |
+| `api/` | FastAPI backend serving prices, forecasts, news and the model report |
+| `web/` | Next.js 16 website (React 19, Tailwind 4, TradingView Lightweight Charts, Recharts) |
+| `app/` | First Streamlit prototype (kept for reference) |
+| `scripts/` | `download_data.py`, `train.py`, `evaluate.py` |
+| `reports/` | Walk-forward results shown on the Model report page |
+| `tests/` | pytest suite, runs offline with synthetic data |
+
+## Run it on your laptop
+
+You need Python 3.12+ and Node.js 20+.
 
 ```bash
+# 1. Python side
 python -m venv .venv
-source .venv/bin/activate        # Windows: .venv\Scripts\activate
+source .venv/bin/activate              # Windows: .venv\Scripts\activate
 pip install -r requirements-dev.txt
-streamlit run app/Home.py
+
+python scripts/train.py --market IN               # about 2 minutes
+python scripts/train.py --market US --limit 120   # about 5 minutes
+
+uvicorn api.main:app --reload          # API on http://localhost:8000 (docs at /docs)
+
+# 2. Website, in a second terminal
+cd web
+cp .env.example .env.local
+npm install
+npm run dev                             # open http://localhost:3000
 ```
 
-Optional: pre-download data for Nifty 50 and the indices (add `--us` for the S&P 500):
+Optional extras:
 
 ```bash
-python scripts/download_data.py
+pip install -r requirements-dl.txt     # TensorFlow, for the GRU/LSTM model
+pip install transformers torch         # FinBERT news sentiment (VADER is used without it)
 ```
 
-Run the tests:
+## Test the models
 
 ```bash
+python scripts/evaluate.py --universe nifty50 --horizon 1
+python scripts/evaluate.py --universe nifty50 --horizon 1 --models baselines,lightgbm,gru --first-test-year 2024
 pytest -q
 ```
+
+## Results so far (Nifty 50, walk-forward, test years 2018–2026)
+
+| Horizon | Best model | Direction right | Baseline | Note |
+| --- | --- | --- | --- | --- |
+| Next day | GRU (2024–26) | 51.9% | 49.9% | Small but real edge; trading on it beat cash but not buy-and-hold |
+| Next day | LightGBM | 51.1% | 50.9% | Ranks winners above losers slightly (rank IC 0.03) |
+| 1 month | LightGBM | 55.5% | 56.9% (always up) | Forecasts correlate with outcomes (0.09); the baseline wins on hit rate because stocks rise more often than fall |
+
+The 80% price ranges are calibrated so that about 80% of real outcomes fall inside them.
+See `reports/` or the website's Model report page for full numbers.
 
 ## Tickers
 
 | Market | Yahoo symbol | Example |
 | --- | --- | --- |
 | NSE | `SYMBOL.NS` | `RELIANCE.NS` |
-| BSE | `SYMBOL.BO` | `RELIANCE.BO` |
+| BSE | `SYMBOL.BO` | `TCS.BO` |
 | US | plain symbol | `AAPL`, `BRK-B` |
 | Indices | `^` prefix | `^NSEI`, `^BSESN`, `^GSPC` |
 
-In the app you can type `RELIANCE` and pick NSE; the suffix is added for you.
-
-The Nifty 50 list in `data/universe/nifty50.csv` should be checked against
+Yahoo has little history for a few BSE listings (e.g. `RELIANCE.BO`); the app then uses the
+NSE listing and says so. Check `data/universe/nifty50.csv` against
 [NSE's official list](https://www.niftyindices.com/indices/equity/broad-based-indices/nifty--50)
 before training, since index members change twice a year.
-
-## Project layout
-
-```
-app/                 Streamlit app (Home.py + pages/)
-src/stockpred/       data download, tickers, indicators (models come in Phase 2)
-data/universe/       stock lists (Nifty 50, S&P 500)
-data/cache/          downloaded prices (git-ignored)
-scripts/             command-line helpers
-tests/               pytest tests (run offline with synthetic data)
-```
 
 ## What was fixed from the first version
 
@@ -67,6 +95,5 @@ tests/               pytest tests (run offline with synthetic data)
 - Predicted prices converted back from 0-1 scaling with the wrong formula (shifted every price).
 - Scaler fit on the test period (data leakage).
 - "Predictions" were for days already past; Buy/Sell labels used hindsight.
-- Data stopped at a fixed 2024-10-18.
-- Broke with yfinance 1.x multi-level columns; no check for wrong tickers; no caching.
-- Extra pages were not in a `pages/` folder, so Streamlit never showed them.
+- One model trained on one stock's raw prices, used for every stock.
+- Data stopped at a fixed 2024-10-18; broke with yfinance 1.x; no check for wrong tickers.

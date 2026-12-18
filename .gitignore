@@ -6,7 +6,10 @@ venv/
 data/cache/
 models/*.keras
 models/*.pkl
+models/*.joblib
+models/meta_*.json
 .env
 .streamlit/secrets.toml
 .DS_Store
 
+reports/*.parquet

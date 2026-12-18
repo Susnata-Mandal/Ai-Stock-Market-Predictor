@@ -8,3 +8,6 @@ pyarrow==26.0.1
 lightgbm==4.7.0
 scikit-learn==1.10.0
 vaderSentiment==3.3.2
+fastapi==0.168.1
+uvicorn[standard]==0.58.0
+joblib==1.6.0
