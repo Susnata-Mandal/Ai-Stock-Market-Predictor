@@ -30,6 +30,9 @@ def main() -> None:
     ap.add_argument("--horizon", type=int, default=1)
     ap.add_argument("--limit", type=int, default=None, help="use only the first N stocks")
     ap.add_argument("--first-test-year", type=int, default=2018)
+    ap.add_argument("--models", default="baselines,lightgbm",
+                    help="comma list from: baselines, lightgbm, gru, lstm")
+    ap.add_argument("--window", type=int, default=30, help="days of history for GRU/LSTM")
     args = ap.parse_args()
 
     stocks, index_sym, vix_sym = UNIVERSES[args.universe]
@@ -39,12 +42,24 @@ def main() -> None:
     feats = feature_columns(data)
     print(f"{len(prices)} stocks, {len(data):,} rows, {len(feats)} features")
 
-    preds = ev.walk_forward(data, feats, args.horizon,
-                            [ZeroBaseline, DriftBaseline, MomentumBaseline, LightGBMModel],
+    chosen = args.models.split(",")
+    factories = []
+    if "baselines" in chosen:
+        factories += [ZeroBaseline, DriftBaseline, MomentumBaseline]
+    if "lightgbm" in chosen:
+        factories.append(LightGBMModel)
+    for cell in ("gru", "lstm"):
+        if cell in chosen:
+            from stockpred.deep import SEQ_FEATURES, RecurrentModel, SequenceIndex
+
+            seq = SequenceIndex(data, SEQ_FEATURES, window=args.window)
+            factories.append(lambda cell=cell, seq=seq: RecurrentModel(seq, cell=cell))
+    preds = ev.walk_forward(data, feats, args.horizon, factories,
                             first_test_year=args.first_test_year)
     out = ROOT / "reports"
     out.mkdir(exist_ok=True)
-    tag = f"{args.universe}_h{args.horizon}"
+    tag = f"{args.universe}_h{args.horizon}_" + "-".join(chosen)
+    preds.to_parquet(out / f"{tag}_predictions.parquet")
     summary = ev.score(preds)
     by_year = ev.score_by_year(preds)
     summary.to_csv(out / f"{tag}_summary.csv")
@@ -54,7 +69,7 @@ def main() -> None:
     print(by_year.round(3))
     if args.horizon == 1:
         rows = {}
-        for m in ["LightGBM", "Momentum rule"]:
+        for m in [m for m in ["LightGBM", "GRU", "LSTM", "Momentum rule"] if m in set(preds["model"])]:
             daily = ev.backtest(preds, m)
             rows[m] = ev.performance(daily["strategy"])
             rows["Buy and hold"] = ev.performance(daily["buy_and_hold"])

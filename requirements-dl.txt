@@ -1,0 +1,4 @@
+# Deep learning extras (only needed to train/run the GRU/LSTM model)
+-r requirements.txt
+tensorflow==2.22.0
+keras==3.16.0
