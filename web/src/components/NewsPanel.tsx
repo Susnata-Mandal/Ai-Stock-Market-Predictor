@@ -27,13 +27,13 @@ export default function NewsPanel({ symbol }: { symbol: string }) {
     <div className="card">
       <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
         <div>
-          <h3 className="font-medium">News sentiment</h3>
-          <p className="text-xs text-slate-400">Last 7 days of headlines, newer ones count more.</p>
+          <h3 className="font-medium">Mood of the headlines</h3>
+          <p className="text-xs text-slate-400">Last 7 days, newer headlines count more. Dots: green is positive, red is negative, grey is neutral.</p>
         </div>
         <div className="text-right">
           <div className={`text-xl font-semibold ${color}`}>{s.label}</div>
           <div className="num text-xs text-slate-400">
-            score {s.score.toFixed(2)} · {s.positive ?? 0} positive · {s.negative ?? 0} negative · {s.n} headlines
+            score {s.score.toFixed(2)} (from -1 to +1) · {s.positive ?? 0} positive · {s.negative ?? 0} negative · {s.n} headlines
           </div>
         </div>
       </div>

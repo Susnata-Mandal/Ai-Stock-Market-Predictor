@@ -126,7 +126,7 @@ FEATURE_LABELS = {
     "mkt_dist_sma_200": "Market vs its 200-day average", "mkt_vol_21": "Market volatility",
     "dist_sma_10": "Distance from 10-day average", "dist_sma_20": "Distance from 20-day average",
     "close_in_range": "Where it closed in the day's range", "gap": "Opening gap",
-    "range_norm": "Day's high-low range", "atr_norm": "Average true range", "vix_chg_5": "Change in VIX",
+    "range_norm": "Day's high-low range", "atr_norm": "Average true range", "vix_chg_5": "Change in fear index (VIX)",
     "vol_5": "Last week's volatility", "vol_63": "3-month volatility", "ret_10": "Last 2 weeks' move",
     "ret_126": "Last 6 months' move", "ret_2": "Last 2 days' move", "dow": "Day of week",
     "month": "Month of year", "sma50_over_200": "50-day vs 200-day average",

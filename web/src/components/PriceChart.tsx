@@ -1,81 +1,218 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import {
-  CandlestickSeries, ColorType, createChart, HistogramSeries, LineSeries, type IChartApi, type UTCTimestamp,
+  CandlestickSeries, ColorType, createChart, HistogramSeries, LineSeries,
+  type DeepPartial, type IChartApi, type ISeriesApi, type SeriesType, type TimeChartOptions, type UTCTimestamp,
 } from "lightweight-charts";
 import type { Prices } from "@/lib/api";
+import { compact, day, money } from "@/lib/format";
+import { averageReading, macdReading, rsiReading, type Reading } from "@/lib/readings";
 
-const MA_COLORS: Record<string, string> = { sma20: "#f472b6", sma50: "#facc15", sma100: "#38bdf8", sma200: "#c084fc" };
+export const AVERAGES: { key: string; days: number; color: string }[] = [
+  { key: "sma20", days: 20, color: "#d55181" },
+  { key: "sma50", days: 50, color: "#c98500" },
+  { key: "sma100", days: 100, color: "#3987e5" },
+  { key: "sma200", days: 200, color: "#9085e9" },
+];
+export const BAND_COLOR = "#94a3b8";
+const UP = "#34d399", DOWN = "#fb7185", RSI = "#3987e5", MACD = "#3987e5", SIGNAL = "#d95926";
 
 const t = (d: string) => (Date.parse(d + "T00:00:00Z") / 1000) as UTCTimestamp;
 
-export default function PriceChart({ data, mas, bollinger }: { data: Prices; mas: string[]; bollinger: boolean }) {
-  const el = useRef<HTMLDivElement>(null);
+function Key({ color, shape = "line", children }: { color: string; shape?: "line" | "dash" | "box"; children: ReactNode }) {
+  return (
+    <span className="flex items-center gap-1.5">
+      {shape === "box" ? (
+        <i className="inline-block h-2.5 w-2.5 rounded-[2px]" style={{ background: color }} />
+      ) : (
+        <i className="inline-block w-4 border-t-2" style={{ borderColor: color, borderStyle: shape === "dash" ? "dashed" : "solid" }} />
+      )}
+      {children}
+    </span>
+  );
+}
+
+function Graph({ title, about, values, legend, reading, height, chartRef }: {
+  title: string; about: string; values: ReactNode; legend: ReactNode; reading?: Reading | null;
+  height: string; chartRef: Ref<HTMLDivElement>;
+}) {
+  return (
+    <section aria-label={title} className="border-t border-white/10 pt-5 first:border-t-0 first:pt-0">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
+        <h3 className="text-base font-semibold text-white">{title}</h3>
+        <div className="num text-sm text-slate-300">{values}</div>
+      </div>
+      <p className="mt-1 max-w-3xl text-sm text-slate-400">{about}</p>
+      <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-xs text-slate-300">{legend}</div>
+      {reading && (
+        <p className="mt-2 text-sm text-slate-300">
+          <b className="text-white">Now: {reading.label}.</b> {reading.text}
+        </p>
+      )}
+      <div ref={chartRef} className={`mt-3 w-full ${height}`} />
+    </section>
+  );
+}
+
+export default function PriceChart({ data, mas, bollinger, momentum }: {
+  data: Prices; mas: string[]; bollinger: boolean; momentum: boolean;
+}) {
+  const priceEl = useRef<HTMLDivElement>(null);
+  const volumeEl = useRef<HTMLDivElement>(null);
+  const rsiEl = useRef<HTMLDivElement>(null);
+  const macdEl = useRef<HTMLDivElement>(null);
+  const [hover, setHover] = useState<number | null>(null);
+  const index = useMemo(() => new Map(data.dates.map((d, i) => [t(d) as number, i])), [data]);
 
   useEffect(() => {
-    if (!el.current) return;
-    const chart: IChartApi = createChart(el.current, {
-      autoSize: true,
-      layout: {
-        background: { type: ColorType.Solid, color: "transparent" }, textColor: "#94a3b8",
-        attributionLogo: true, panes: { separatorColor: "rgba(255,255,255,0.08)" },
-      },
-      grid: { vertLines: { color: "rgba(255,255,255,0.04)" }, horzLines: { color: "rgba(255,255,255,0.04)" } },
-      rightPriceScale: { borderColor: "rgba(255,255,255,0.1)" },
-      timeScale: { borderColor: "rgba(255,255,255,0.1)" },
-      crosshair: { mode: 0 },
-    });
-    const line = (key: string, color: string, pane = 0, width: 1 | 2 = 1, style = 0) => {
-      const s = chart.addSeries(LineSeries, { color, lineWidth: width, lineStyle: style, priceLineVisible: false, lastValueVisible: false }, pane);
-      s.setData(data.dates.flatMap((d, i) => (data.indicators[key]?.[i] == null ? [] : [{ time: t(d), value: data.indicators[key][i] as number }])));
+    if (!priceEl.current || !volumeEl.current) return;
+    const cur = data.currency;
+    const drawn: { chart: IChartApi; main: ISeriesApi<SeriesType>; values: (number | null)[] }[] = [];
+
+    const make = (el: HTMLDivElement, logo = false) => {
+      const options: DeepPartial<TimeChartOptions> = {
+        autoSize: true,
+        layout: { background: { type: ColorType.Solid, color: "transparent" }, textColor: "#94a3b8", attributionLogo: logo },
+        grid: { vertLines: { color: "rgba(255,255,255,0.04)" }, horzLines: { color: "rgba(255,255,255,0.05)" } },
+        // The same axis width everywhere keeps dates lined up from one graph to the next.
+        rightPriceScale: { borderColor: "rgba(255,255,255,0.1)", minimumWidth: 88 },
+        timeScale: { borderColor: "rgba(255,255,255,0.1)", rightOffset: 4 },
+        crosshair: { mode: 0 },
+        // Let the page scroll normally; pinch or ctrl+wheel still zooms.
+        handleScroll: { mouseWheel: false, vertTouchDrag: false },
+        handleScale: { mouseWheel: false },
+      };
+      return createChart(el, options);
+    };
+    // Days without a value stay in as blanks, so every graph has the same dates.
+    const points = (values: (number | null)[] | undefined) =>
+      data.dates.map((d, i) => (values?.[i] == null ? { time: t(d) } : { time: t(d), value: values[i] as number }));
+    const line = (chart: IChartApi, key: string, color: string, width: 1 | 2 = 2, style = 0) => {
+      const s = chart.addSeries(LineSeries, { color, lineWidth: width, lineStyle: style, priceLineVisible: false, lastValueVisible: false });
+      s.setData(points(data.indicators[key]));
       return s;
     };
 
-    const candles = chart.addSeries(CandlestickSeries, {
-      upColor: "#34d399", downColor: "#fb7185", borderVisible: false, wickUpColor: "#34d399", wickDownColor: "#fb7185",
+    const price = make(priceEl.current, true);
+    const candles = price.addSeries(CandlestickSeries, {
+      upColor: UP, downColor: DOWN, borderVisible: false, wickUpColor: UP, wickDownColor: DOWN,
+      priceFormat: { type: "custom", formatter: (v: number) => money(v, cur, v < 100 ? 2 : 0), minMove: 0.01 },
     });
     candles.setData(data.dates.map((d, i) => ({ time: t(d), open: data.open[i], high: data.high[i], low: data.low[i], close: data.close[i] })));
-    mas.forEach((m) => line(m, MA_COLORS[m] ?? "#fff"));
-    if (bollinger) {
-      line("bb_upper", "rgba(148,163,184,0.7)", 0, 1, 2);
-      line("bb_lower", "rgba(148,163,184,0.7)", 0, 1, 2);
+    AVERAGES.filter((a) => mas.includes(a.key)).forEach((a) => line(price, a.key, a.color));
+    if (bollinger) ["bb_upper", "bb_lower"].forEach((k) => line(price, k, BAND_COLOR, 1, 2));
+    drawn.push({ chart: price, main: candles, values: data.close });
+
+    const volume = make(volumeEl.current);
+    const bars = volume.addSeries(HistogramSeries, {
+      priceFormat: { type: "custom", formatter: compact, minMove: 1 }, priceLineVisible: false, lastValueVisible: false,
+    });
+    bars.setData(data.dates.map((d, i) => ({ time: t(d), value: data.volume[i], color: data.close[i] >= data.open[i] ? UP + "99" : DOWN + "99" })));
+    drawn.push({ chart: volume, main: bars, values: data.volume });
+
+    if (momentum && rsiEl.current && macdEl.current) {
+      const rsiChart = make(rsiEl.current);
+      rsiChart.priceScale("right").applyOptions({ scaleMargins: { top: 0.04, bottom: 0.04 } });
+      const rsi = line(rsiChart, "rsi", RSI);
+      rsi.applyOptions({
+        autoscaleInfoProvider: () => ({ priceRange: { minValue: 0, maxValue: 100 } }),
+        priceFormat: { type: "custom", formatter: (v: number) => v.toFixed(0), minMove: 1 },
+      });
+      rsi.createPriceLine({ price: 70, color: DOWN, lineStyle: 2, lineWidth: 1, axisLabelVisible: true, axisLabelColor: "#334155", axisLabelTextColor: "#f1f5f9" });
+      rsi.createPriceLine({ price: 30, color: UP, lineStyle: 2, lineWidth: 1, axisLabelVisible: true, axisLabelColor: "#334155", axisLabelTextColor: "#f1f5f9" });
+      drawn.push({ chart: rsiChart, main: rsi, values: data.indicators.rsi });
+
+      const macdChart = make(macdEl.current);
+      const gap = macdChart.addSeries(HistogramSeries, { priceLineVisible: false, lastValueVisible: false });
+      gap.setData(points(data.indicators.hist).map((p) => ("value" in p ? { ...p, color: (p.value as number) >= 0 ? UP + "99" : DOWN + "99" } : p)));
+      const macd = line(macdChart, "macd", MACD);
+      line(macdChart, "signal", SIGNAL);
+      drawn.push({ chart: macdChart, main: macd, values: data.indicators.macd });
     }
 
-    const vol = chart.addSeries(HistogramSeries, { priceFormat: { type: "volume" }, priceLineVisible: false, lastValueVisible: false }, 1);
-    vol.setData(data.dates.map((d, i) => ({
-      time: t(d), value: data.volume[i], color: data.close[i] >= data.open[i] ? "rgba(52,211,153,0.5)" : "rgba(251,113,133,0.5)",
-    })));
+    // Moving, zooming or pointing at one graph does the same on the others.
+    drawn.forEach(({ chart }) => chart.timeScale().fitContent());
+    let syncing = false;
+    drawn.forEach(({ chart }) => {
+      chart.timeScale().subscribeVisibleLogicalRangeChange((range) => {
+        if (!range || syncing) return;
+        syncing = true;
+        drawn.forEach((o) => o.chart !== chart && o.chart.timeScale().setVisibleLogicalRange(range));
+        syncing = false;
+      });
+      chart.subscribeCrosshairMove((p) => {
+        if (syncing) return; // moved by another graph, not by the pointer
+        const i = p.time === undefined ? undefined : index.get(p.time as number);
+        setHover(i ?? null);
+        syncing = true;
+        drawn.forEach((o) => {
+          if (o.chart === chart) return;
+          const v = i === undefined ? null : o.values[i];
+          if (v == null) o.chart.clearCrosshairPosition();
+          else o.chart.setCrosshairPosition(v, p.time!, o.main);
+        });
+        syncing = false;
+      });
+    });
+    return () => drawn.forEach(({ chart }) => chart.remove());
+  }, [data, mas, bollinger, momentum, index]);
 
-    const rsi = line("rsi", "#38bdf8", 2, 2);
-    rsi.createPriceLine({ price: 70, color: "rgba(251,113,133,0.6)", lineStyle: 2, lineWidth: 1, axisLabelVisible: false });
-    rsi.createPriceLine({ price: 30, color: "rgba(52,211,153,0.6)", lineStyle: 2, lineWidth: 1, axisLabelVisible: false });
-
-    const hist = chart.addSeries(HistogramSeries, { priceLineVisible: false, lastValueVisible: false }, 3);
-    hist.setData(data.dates.flatMap((d, i) => {
-      const v = data.indicators.hist?.[i];
-      return v == null ? [] : [{ time: t(d), value: v, color: v >= 0 ? "rgba(52,211,153,0.6)" : "rgba(251,113,133,0.6)" }];
-    }));
-    line("macd", "#facc15", 3);
-    line("signal", "#c084fc", 3);
-
-    const panes = chart.panes();
-    [3, 1, 1.2, 1.2].forEach((f, i) => panes[i]?.setStretchFactor(f));
-    chart.timeScale().fitContent();
-    return () => chart.remove();
-  }, [data, mas, bollinger]);
+  const last = data.dates.length - 1;
+  const i = hover != null && hover <= last ? hover : last;
+  if (last < 0) return <p className="text-sm text-slate-400">No prices for this period.</p>;
+  const when = day(data.dates[i]);
+  const m = (v: number) => money(v, data.currency);
+  const at = (key: string, n = i) => data.indicators[key]?.[n] ?? null;
+  const fixed = (v: number | null, d: number) => (v == null ? "–" : v.toFixed(d));
 
   return (
-    <div>
-      <div ref={el} className="h-[620px] w-full" />
-      <div className="mt-2 flex flex-wrap gap-4 text-xs text-slate-400">
-        <span>Panels: price · volume · RSI (14) · MACD (12, 26, 9)</span>
-        {mas.map((m) => (
-          <span key={m} className="flex items-center gap-1">
-            <i className="inline-block h-0.5 w-4" style={{ background: MA_COLORS[m] }} /> {m.replace("sma", "MA ")}
-          </span>
-        ))}
-      </div>
+    <div className="space-y-6">
+      <Graph
+        title="Share price" height="h-[360px]" chartRef={priceEl}
+        about="Each bar is one trading day (one candle). Green means the price ended the day higher than it opened, red means lower. The thin line shows the day's highest and lowest price."
+        values={<>{when}: opened {m(data.open[i])}, closed <b className="text-white">{m(data.close[i])}</b></>}
+        legend={<>
+          <Key color={UP} shape="box">Closed higher than it opened</Key>
+          <Key color={DOWN} shape="box">Closed lower than it opened</Key>
+          {AVERAGES.filter((a) => mas.includes(a.key)).map((a) => (
+            <Key key={a.key} color={a.color}>{a.days}-day average: {at(a.key) == null ? "–" : m(at(a.key)!)}</Key>
+          ))}
+          {bollinger && <Key color={BAND_COLOR} shape="dash">Bollinger bands (usual price range)</Key>}
+        </>}
+        reading={averageReading(data.close[last], at("sma200", last))}
+      />
+      <Graph
+        title="Trading volume" height="h-[150px]" chartRef={volumeEl}
+        about="How many shares changed hands each day. A tall bar means unusually heavy trading, often because of news or results."
+        values={<>{when}: <b className="text-white">{compact(data.volume[i])}</b> shares</>}
+        legend={<><Key color={UP} shape="box">Closed higher than it opened</Key><Key color={DOWN} shape="box">Closed lower than it opened</Key></>}
+      />
+      {momentum && <>
+        <Graph
+          title="RSI: has it moved too far, too fast?" height="h-[180px]" chartRef={rsiEl}
+          about="The Relative Strength Index scores the last 14 trading days from 0 to 100. Above 70 is called overbought (a fast rise that may cool off). Below 30 is called oversold (a fast fall that may ease)."
+          values={<>{when}: <b className="text-white">{fixed(at("rsi"), 0)}</b> out of 100</>}
+          legend={<>
+            <Key color={RSI}>RSI (14 days)</Key>
+            <Key color={DOWN} shape="dash">70: overbought above this</Key>
+            <Key color={UP} shape="dash">30: oversold below this</Key>
+          </>}
+          reading={rsiReading(at("rsi", last))}
+        />
+        <Graph
+          title="MACD: is momentum building or fading?" height="h-[180px]" chartRef={macdEl}
+          about="Compares the recent price trend with the slightly longer one. When the blue line is above the orange line, upward momentum is improving. When it is below, momentum is weakening."
+          values={<>{when}: MACD <b className="text-white">{fixed(at("macd"), 1)}</b>, signal <b className="text-white">{fixed(at("signal"), 1)}</b></>}
+          legend={<>
+            <Key color={MACD}>MACD line (12 and 26 days)</Key>
+            <Key color={SIGNAL}>Signal line (9-day average of MACD)</Key>
+            <Key color={UP} shape="box">Blue above orange</Key>
+            <Key color={DOWN} shape="box">Blue below orange</Key>
+          </>}
+          reading={macdReading(at("macd", last), at("signal", last))}
+        />
+      </>}
     </div>
   );
 }

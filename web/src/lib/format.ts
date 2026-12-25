@@ -19,3 +19,10 @@ export function pct(v: number | null | undefined, digits = 2, sign = true) {
 
 export const tone = (v: number | null | undefined) =>
   v == null ? "text-slate-400" : v > 0 ? "text-emerald-400" : v < 0 ? "text-rose-400" : "text-slate-300";
+
+/** 12,300,000 -> "12.3M" */
+export const compact = (v: number) => v.toLocaleString("en-US", { notation: "compact", maximumFractionDigits: 1 });
+
+/** "2026-12-24" -> "24 Dec 2026" */
+export const day = (iso: string) =>
+  new Date(iso + "T00:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
