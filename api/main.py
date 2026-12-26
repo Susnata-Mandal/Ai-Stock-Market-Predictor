@@ -369,6 +369,18 @@ def _cached_news(sym: str):
             "alert": sentiment.news_alert(df, scores), "headlines": items}
 
 
+@app.get("/api/report/confidence")
+def report_confidence():
+    """How often high, medium and low confidence predictions were right in the past-year tests."""
+    out = {}
+    for market, universe in (("IN", "nifty50"), ("US", "sp500")):
+        f = ROOT / "reports" / f"{universe}_confidence.csv"
+        if f.exists():
+            df = pd.read_csv(f)
+            out[market] = {k: g.drop(columns="predicts").to_dict("records") for k, g in df.groupby("predicts")}
+    return out
+
+
 @app.get("/api/report")
 def report():
     """Walk-forward results written by scripts/evaluate.py (reports/*.csv)."""

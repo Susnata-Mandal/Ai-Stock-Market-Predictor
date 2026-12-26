@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { api, type Forecast, type ForecastResponse, type Report } from "@/lib/api";
+import { api, type ConfidenceReport, type Forecast, type ForecastResponse, type Level, type LevelResult, type Opening, type Report } from "@/lib/api";
 import { day, money, pct, tone } from "@/lib/format";
 import { forecastSummary, HORIZON_NAMES, lean, pastTests } from "@/lib/readings";
 
@@ -25,18 +25,69 @@ function Gauge({ f }: { f: Forecast }) {
   );
 }
 
+const SURE: Record<Level, { name: string; style: string }> = {
+  high: { name: "High confidence", style: "border-emerald-400/40 text-emerald-300" },
+  medium: { name: "Medium confidence", style: "border-amber-400/40 text-amber-200" },
+  low: { name: "Low confidence", style: "border-white/20 text-slate-300" },
+};
+
+function Sure({ level }: { level: Level }) {
+  return <span className={`inline-block whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs ${SURE[level].style}`}>{SURE[level].name}</span>;
+}
+
+/** Will the share open above or below its last close? */
+function OpeningCard({ o, test }: { o: Opening; test?: LevelResult }) {
+  const up = (o.p_up ?? 0) > 0.5;
+  return (
+    <div className="card">
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+        <div>
+          <h3 className="font-medium text-white">Next opening</h3>
+          <p className="text-xs text-slate-400">First price on {day(o.date)}, compared with the last close</p>
+        </div>
+        {o.p_up != null && (
+          <div className="flex flex-wrap items-center gap-3">
+            <span className={`text-lg font-semibold ${up ? "text-emerald-400" : "text-rose-400"}`}>
+              {up ? "▲ Likely to open higher" : "▼ Likely to open lower"}
+            </span>
+            <span className="num text-sm text-slate-300">{pct(up ? o.p_up : 1 - o.p_up, 0, false)} chance</span>
+            {o.confidence && <Sure level={o.confidence} />}
+          </div>
+        )}
+      </div>
+      <p className="num mt-3 text-sm text-slate-400">
+        {o.p_up == null
+          ? "This depends on how markets abroad move first. It appears in the morning, Indian time, once the US market has closed."
+          : <>
+              {test && <>In tests on the last two years, opening predictions this sure were right <b className="text-slate-200">{pct(test.recent_right, 0, false)}</b> of the time. A simple guess was right {pct(test.recent_simple_right, 0, false)} on the same days. </>}
+              This is only about the first price of the day. By then the overnight news is already in the price, so it is not a way to make money.
+            </>}
+      </p>
+    </div>
+  );
+}
+
 export default function ForecastPanel({ f, currency }: { f: ForecastResponse; currency: string }) {
   const [report, setReport] = useState<Report | null>(null);
+  const [sure, setSure] = useState<ConfidenceReport>({});
   useEffect(() => {
     api<Report>("/api/report").then(setReport).catch(() => {});
+    api<ConfidenceReport>("/api/report/confidence").then(setSure).catch(() => {});
   }, []);
   const tests = pastTests(report, f.market);
+  const atLevel = (what: "close" | "opening", level: Level | null | undefined) =>
+    sure[f.market]?.[what]?.find((r) => r.level === level);
 
   return (
     <div className="space-y-4">
       <p className="text-lg text-slate-200"><b className="text-white">In short:</b> {forecastSummary(f.forecasts)}</p>
+      {f.opening && <OpeningCard o={f.opening} test={atLevel("opening", f.opening.confidence)} />}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {f.forecasts.map((x) => (
+        {f.forecasts.map((x) => {
+          // "Confident" next to "No clear direction" would contradict itself.
+          const level = lean(x) === "unclear" ? null : x.confidence;
+          const levelTest = atLevel("close", level);
+          return (
           <div key={x.horizon} className="card space-y-3">
             <div>
               <h3 className="font-medium text-white">{HORIZON_NAMES[x.horizon] ?? x.horizon}</h3>
@@ -52,14 +103,17 @@ export default function ForecastPanel({ f, currency }: { f: ForecastResponse; cu
             </div>
             <Gauge f={x} />
             <div className="num text-xs text-slate-400">Chance of rising: <b className="text-slate-200">{pct(x.p_up, 0, false)}</b></div>
+            {level && <Sure level={level} />}
             {tests[x.days] && (
               <div className="num border-t border-white/10 pt-3 text-xs text-slate-400">
                 In past tests, up or down was right <b className="text-slate-200">{pct(x.includes_overnight ? tests[x.days].model : tests[x.days].evening ?? tests[x.days].model, 0, false)}</b> of the time.
                 A simple guess was right {pct(tests[x.days].simple, 0, false)}.
+                {level && levelTest && <> In the last two years, {SURE[level].name.toLowerCase()} predictions were right <b className="text-slate-200">{pct(levelTest.recent_right, 0, false)}</b> of the time, a simple guess {pct(levelTest.recent_simple_right, 0, false)}.</>}
               </div>
             )}
           </div>
-        ))}
+          );
+        })}
       </div>
       <p className="text-sm text-slate-400">
         <b className="text-slate-200">How far to trust this:</b>{" "}

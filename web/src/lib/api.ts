@@ -32,15 +32,22 @@ export type Prices = {
   indicators: Record<string, (number | null)[]>;
 };
 
+export type Level = "high" | "medium" | "low";
+
+/** p_up is null until markets abroad have closed. */
+export type Opening = { date: string; p_up: number | null; confidence: Level | null };
+
 export type Forecast = {
   horizon: string; days: number; target_date: string; p_up: number;
   expected_return: number; low_return: number; high_return: number;
   expected_price: number; low_price: number; high_price: number; includes_overnight: boolean;
+  /** Only for the next day, and only once overnight moves abroad are known. */
+  confidence: Level | null;
 };
 
 export type ForecastResponse = {
   symbol: string; market: string; as_of: string; last_close: number; model: string;
-  trained_on: string; future_dates: string[]; forecasts: Forecast[];
+  trained_on: string; future_dates: string[]; forecasts: Forecast[]; opening: Opening | null;
   drivers: { feature: string; label: string; value: number | null; effect: number }[];
 };
 
@@ -81,3 +88,10 @@ export type ReportEntry = {
   backtest?: Record<string, string | number>[];
 };
 export type Report = Record<string, ReportEntry>;
+
+/** Past-year test results by how sure the model was. "close" is the next closing price, "opening" the next opening price. */
+export type LevelResult = {
+  level: Level | "all"; n: number; right: number; simple_right: number; share: number; worst_year: number;
+  recent_right: number; recent_simple_right: number; years: string;
+};
+export type ConfidenceReport = Partial<Record<string, Record<"close" | "opening", LevelResult[]>>>;

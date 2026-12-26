@@ -10,6 +10,8 @@ import numpy as np
 import pandas as pd
 
 QUANTILES = (0.1, 0.9)
+# Each share's typical daily move over the last 3 months. The price range is learned in units of it.
+SCALE = "vol_63"
 
 
 class ZeroBaseline:
@@ -80,18 +82,29 @@ class LightGBMModel:
         This is conformalized quantile regression: tree quantiles are usually too
         narrow on new data, so the band is stretched by the 80th percentile of the
         misses seen on the last ``calib_frac`` of training dates.
+
+        The band is learned on returns divided by each share's own recent movement, and
+        multiplied back in ``predict``. Without that, every share is widened by the same
+        amount: too much for calm shares and too little for jumpy ones.
         """
         dates = X.index.get_level_values(0) if isinstance(X.index, pd.MultiIndex) else X.index
         cut = np.sort(dates.unique())[int(len(dates.unique()) * (1 - calib_frac))]
         fit_mask = np.asarray(dates < cut)
-        self._fit(X[fit_mask], y[fit_mask])
+        self.scale_typical = float(X[SCALE].median())
+        self._fit_band(X[fit_mask], y[fit_mask])
         lo, hi = self._raw_band(X[~fit_mask])
-        yc = y[~fit_mask].to_numpy()
+        yc = y[~fit_mask].to_numpy() / self._scale(X[~fit_mask])
         miss = np.maximum(lo - yc, yc - hi)
         self.widen = float(np.quantile(miss, QUANTILES[1] - QUANTILES[0])) if len(miss) else 0.0
         # Final models use all training data; the widening amount is kept.
         self._fit(X, y)
         return self
+
+    def _scale(self, X):
+        """1 for models saved before ranges were scaled, so they keep working until retrained."""
+        if not hasattr(self, "scale_typical"):
+            return 1.0
+        return X[SCALE].fillna(self.scale_typical).clip(lower=1e-4).to_numpy()
 
     def _raw_band(self, X):
         lo, hi = (m.predict(X) for m in self.qs)
@@ -102,14 +115,20 @@ class LightGBMModel:
 
         self.reg = lgb.LGBMRegressor(objective="huber", alpha=float(np.nanstd(y)), **self.params).fit(X, y)
         self.clf = lgb.LGBMClassifier(objective="binary", **self.params).fit(X, (y > 0).astype(int))
-        self.qs = [lgb.LGBMRegressor(objective="quantile", alpha=q, **self.params).fit(X, y)
-                   for q in QUANTILES]
         self.feature_names = list(X.columns)
+        self._fit_band(X, y)
+
+    def _fit_band(self, X: pd.DataFrame, y: pd.Series):
+        import lightgbm as lgb
+
+        z = y / self._scale(X)
+        self.qs = [lgb.LGBMRegressor(objective="quantile", alpha=q, **self.params).fit(X, z) for q in QUANTILES]
 
     def predict(self, X: pd.DataFrame) -> pd.DataFrame:
         lo, hi = self._raw_band(X)
+        scale = self._scale(X)
         return pd.DataFrame({"ret": self.reg.predict(X), "p_up": self.clf.predict_proba(X)[:, 1],
-                             "q10": lo - self.widen, "q90": hi + self.widen}, index=X.index)
+                             "q10": (lo - self.widen) * scale, "q90": (hi + self.widen) * scale}, index=X.index)
 
     def importance(self) -> pd.Series:
         imp = self.clf.booster_.feature_importance("gain")
@@ -130,6 +149,30 @@ class EveningLightGBM(LightGBMModel):
     @staticmethod
     def _known(X: pd.DataFrame) -> pd.DataFrame:
         return X[[c for c in X.columns if not c.startswith("night_")]]
+
+
+class OpeningModel:
+    """Will the share open above its last close? Same small trees and settings as above.
+
+    Shares that open at exactly the last close are left out of training.
+    """
+
+    name = "LightGBM"
+
+    def __init__(self, **settings):
+        self.params = LightGBMModel(**settings).params
+
+    def fit(self, X: pd.DataFrame, gap: pd.Series):
+        import lightgbm as lgb
+
+        moved = (gap.notna() & (gap != 0)).to_numpy()
+        up = (gap[moved] > 0).astype(int)
+        self.up_rate = float(up.mean())
+        self.clf = lgb.LGBMClassifier(objective="binary", **self.params).fit(X[moved], up)
+        return self
+
+    def predict(self, X: pd.DataFrame) -> np.ndarray:
+        return self.clf.predict_proba(X)[:, 1]
 
 
 def all_models() -> list:

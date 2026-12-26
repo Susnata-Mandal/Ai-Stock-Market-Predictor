@@ -67,7 +67,19 @@ def targets(df: pd.DataFrame, horizons: dict[str, int]) -> pd.DataFrame:
     t = pd.DataFrame(index=df.index)
     for name, h in horizons.items():
         t[f"y_{h}"] = np.log(c.shift(-h) / c)
+    t["y_open"] = opening_gap(df)
     return t
+
+
+def opening_gap(df: pd.DataFrame) -> pd.Series:
+    """Next day's opening price against this day's close, as a log return.
+
+    Left empty when the share goes ex-dividend the next morning: it then opens lower by the
+    dividend, which says nothing about the market.
+    """
+    factor = df["Adj Close"] / df["Close"]
+    same = (factor.shift(-1) / factor - 1).abs() < 1e-4
+    return np.log(df["Open"].shift(-1) / df["Close"]).where(same)
 
 
 def build_dataset(

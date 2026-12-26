@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Bar, BarChart, CartesianGrid, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { api, type Report, type ReportEntry } from "@/lib/api";
+import { api, type ConfidenceReport, type LevelResult, type Report, type ReportEntry } from "@/lib/api";
 import { pct } from "@/lib/format";
 import Skeleton from "./Skeleton";
 
@@ -39,6 +39,37 @@ function Choice({ label, options, value, onChange }: {
   );
 }
 
+const LEVEL_NAMES = { high: "High", medium: "Medium", low: "Low", all: "All predictions" };
+
+/** Were the predictions the model was surest about right more often? */
+function LevelTable({ title, about, rows }: { title: string; about: string; rows: LevelResult[] }) {
+  return (
+    <div>
+      <h3 className="font-medium text-white">{title}</h3>
+      <p className="mt-1 text-sm text-slate-400">{about}</p>
+      <div className="overflow-x-auto">
+        <table className="num mt-3 w-full min-w-[640px] text-sm">
+          <thead className="text-left text-xs text-slate-400">
+            <tr><th className="py-2">Confidence</th><th>Model right</th><th>Simple guess right</th><th>Last 2 years: model</th><th>Last 2 years: simple guess</th><th>Share of predictions</th></tr>
+          </thead>
+          <tbody className="divide-y divide-white/5">
+            {rows.map((r) => (
+              <tr key={r.level}>
+                <td className="py-2 font-medium">{LEVEL_NAMES[r.level]}</td>
+                <td><b className="text-white">{pct(r.right, 1, false)}</b></td>
+                <td>{pct(r.simple_right, 1, false)}</td>
+                <td><b className="text-white">{pct(r.recent_right, 1, false)}</b></td>
+                <td>{pct(r.recent_simple_right, 1, false)}</td>
+                <td>{pct(r.share, 0, false)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
 /** Plain-language result: did the AI beat the simple guess? */
 function verdict(entry: ReportEntry): string {
   const acc = (m: string) => entry.summary.find((r) => r.model === m)?.direction_accuracy as number | undefined;
@@ -58,9 +89,11 @@ export default function ReportView() {
   const [days, setDays] = useState("1");
   const [gru, setGru] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [sure, setSure] = useState<ConfidenceReport>({});
 
   useEffect(() => {
     api<Report>("/api/report").then(setReport).catch((e) => setError(e.message));
+    api<ConfidenceReport>("/api/report/confidence").then(setSure).catch(() => {});
   }, []);
 
   if (error) return <div className="card text-rose-300">The report could not be loaded: {error}</div>;
@@ -73,6 +106,7 @@ export default function ReportView() {
     .sort((a, b) => Object.keys(MODELS).indexOf(String(a.model)) - Object.keys(MODELS).indexOf(String(b.model)));
   const models = rows.map((r) => String(r.model));
   const years = entry?.by_year?.map((r) => Number(r.fold)) ?? [];
+  const levels = sure[market === "nifty50" ? "IN" : "US"];
   const info = (m: string) => MODELS[m] ?? { name: m, about: "", color: "#e2e8f0" };
 
   return (
@@ -129,6 +163,23 @@ export default function ReportView() {
               })}
             </div>
           </section>
+
+          {days === "1" && !gru && levels && (
+            <section className="card space-y-6">
+              <div>
+                <h2 className="text-lg font-semibold">Is it right more often when it is surer?</h2>
+                <p className="mt-1 text-sm text-slate-400">
+                  Test years {levels.close[0].years.replace("-", " to ")}. The limits for high, medium and low come from the year before each test year.{" "}
+                  {market === "nifty50"
+                    ? "For Indian shares, surer predictions were right more often in the last two years as well, though less often than before. "
+                    : "For US shares this worked in earlier years but not reliably in the last two, so US stock pages do not show it. "}
+                  These use overnight moves abroad, so they apply in the hours before the market opens.
+                </p>
+              </div>
+              <LevelTable title="Next closing price: up or down" about="Compared with the last closing price." rows={levels.close} />
+              <LevelTable title="Next opening price: higher or lower" about="Compared with the last closing price. Nobody can still buy at that price, so this is not a trading profit." rows={levels.opening} />
+            </section>
+          )}
 
           {entry.by_year && (
             <section className="card">
