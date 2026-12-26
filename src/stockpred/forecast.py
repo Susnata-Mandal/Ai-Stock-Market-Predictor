@@ -196,7 +196,8 @@ def past_predictions(symbol: str, horizon: str = "1 day", prices: pd.DataFrame |
     p = models[horizon].predict(data.loc[t.index].reindex(columns=meta["features"]))
     predicted, low, high = (t["start"] * np.exp(p[k]) for k in ("ret", "q10", "q90"))
     went_up = t["actual"] > t["start"]
-    right = (p["p_up"] > 0.5) == went_up
+    # Right means the predicted price and the real price moved the same way, as on the graph.
+    right = (predicted > t["start"]) == went_up
     inside = (t["actual"] >= low) & (t["actual"] <= high)
     simple_up = info["up_rate"] > 0.5
     return {
@@ -204,6 +205,8 @@ def past_predictions(symbol: str, horizon: str = "1 day", prices: pd.DataFrame |
         "trained_until": info["trained_until"], "from": str(t["made_on"].iloc[0].date()),
         "made_on": [str(d.date()) for d in t["made_on"]], "dates": [str(d.date()) for d in t["date"]],
         "actual": [float(v) for v in t["actual"]], "predicted": [float(v) for v in predicted],
+        "predicted_change": [float(v) for v in predicted / t["start"] - 1],
+        "actual_change": [float(v) for v in t["actual"] / t["start"] - 1],
         "low": [float(v) for v in low], "high": [float(v) for v in high],
         "inside_range": [bool(v) for v in inside], "direction_right": [bool(v) for v in right],
         "summary": {

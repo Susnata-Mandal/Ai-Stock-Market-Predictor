@@ -48,11 +48,22 @@ export type ForecastResponse = {
 export type Past = {
   symbol: string; horizon: string; days: number; from: string; trained_until: string;
   made_on: string[]; dates: string[]; actual: number[]; predicted: number[]; low: number[]; high: number[];
+  predicted_change: number[]; actual_change: number[];
   inside_range: boolean[]; direction_right: boolean[];
   summary: {
     n: number; direction_right: number; simple_guess: "up" | "down"; simple_right: number;
     inside_range: number; average_miss: number; no_change_miss: number;
   };
+};
+
+/** Forecasts saved before the result was known. The result fields are null until that day has passed. */
+export type SavedForecasts = {
+  symbol: string; days: number; recorded: boolean;
+  summary: { saved: number; finished: number; direction_right: number | null; inside_range: number | null } | null;
+  rows: {
+    as_of: string; made_at: string; target_date: string; last_close: number; predicted: number; low: number; high: number;
+    result_date: string | null; actual: number | null; direction_right: boolean | null; inside_range: boolean | null;
+  }[];
 };
 
 export type News = {

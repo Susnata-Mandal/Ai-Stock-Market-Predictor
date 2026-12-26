@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 import pandas as pd
 
 from stockpred import data
-from stockpred.sessions import last_close_time, last_final_day, next_sessions
+from stockpred.sessions import closing_now, last_close_time, last_final_day, next_sessions
 
 
 def days(last, n, market):
@@ -40,3 +40,13 @@ def test_cache_refreshes_after_a_new_close(monkeypatch, tmp_path, prices):
     monkeypatch.setattr(data, "last_close_time", lambda m: 9e12)
     data.load_prices("TCS.NS", start="2024-01-01")
     assert len(calls) == 2
+
+
+def test_closing_window():
+    def at(day, hour, minute=0):
+        return datetime(2026, 12, day, hour, minute, tzinfo=timezone.utc)
+
+    assert closing_now("IN", at(24, 10, 15))  # 15:45 in India
+    assert not closing_now("IN", at(24, 9, 0)) and not closing_now("IN", at(24, 11, 0))
+    assert not closing_now("IN", at(25, 10, 15))  # Christmas
+    assert closing_now("US", at(24, 19, 0))  # 14:00 in New York, a half day

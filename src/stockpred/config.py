@@ -7,6 +7,7 @@ DATA_DIR = ROOT / "data"
 CACHE_DIR = DATA_DIR / "cache"
 UNIVERSE_DIR = DATA_DIR / "universe"
 MODELS_DIR = ROOT / "models"
+RECORD_DIR = DATA_DIR / "forecast_record"  # kept in Git, as proof of when forecasts were made
 NEWS_DB = DATA_DIR / "news" / "headlines.db"
 
 # Earliest date we download. 2010 gives enough history for walk-forward tests.

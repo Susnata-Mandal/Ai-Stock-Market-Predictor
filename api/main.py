@@ -25,30 +25,38 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from stockpred import indicators as ind  # noqa: E402
 from stockpred import data as data_mod  # noqa: E402
 from stockpred import forecast as fc  # noqa: E402
-from stockpred import news_store  # noqa: E402
+from stockpred import news_store, record  # noqa: E402
 from stockpred.config import HORIZONS, INDICES, ROOT  # noqa: E402
 from stockpred.tickers import currency_of, default_universe, market_of, to_yahoo  # noqa: E402
 
 
 def _background(stop: threading.Event) -> None:
-    """Load the models before the first visitor needs them, then save news once a day."""
+    """Load the models before the first visitor needs them, then save forecasts and news once a day."""
     for market in fc.MARKETS:
         try:
             if fc.models_available(market):
                 fc.load_market(market)
         except Exception as exc:
             print(f"Could not load the {market} models: {exc}")
-    if os.environ.get("SAVE_NEWS", "1") == "0":
-        return
+    save_forecasts = os.environ.get("SAVE_FORECASTS", "1") != "0"
+    save_news = os.environ.get("SAVE_NEWS", "1") != "0"
     names = {s.symbol: s.name for s in default_universe()}
     while not stop.is_set():
         try:
-            done = news_store.collect(fc.tracked_symbols(), names, stop=stop.is_set)
-            if done["stocks_saved"]:
-                print(f"Saved news: {done}")
+            if save_forecasts:
+                done = record.update(record.recorded_symbols(), stop=stop.is_set)
+                if any(done.values()):
+                    print(f"Forecast record: {done}")
+        except Exception as exc:
+            print(f"Could not save forecasts: {exc}")
+        try:
+            if save_news:
+                done = news_store.collect(fc.tracked_symbols(), names, stop=stop.is_set)
+                if done["stocks_saved"]:
+                    print(f"Saved news: {done}")
         except Exception as exc:
             print(f"Could not save news: {exc}")
-        stop.wait(3600)  # only stocks still missing today are fetched again
+        stop.wait(3600)  # only what is still missing is done again
 
 
 @asynccontextmanager
@@ -279,6 +287,26 @@ def stock_past(symbol: str, days: int = 1, exchange: str | None = None):
         raise HTTPException(503, f"Past predictions need newly trained models. Run scripts/train.py --market {market}.")
     return _run_model(sym, "show past predictions for",
                       lambda: _cached_past(sym, HORIZON_BY_DAYS[days], _as_of(sym), _trained_at(market)))
+
+
+@app.get("/api/record")
+def forecast_record():
+    """How the forecasts saved in advance have done so far, all shares together."""
+    return record.summary()
+
+
+@app.get("/api/stocks/{symbol}/record")
+def stock_record(symbol: str, days: int = 1, limit: int = Query(20, ge=1, le=300), exchange: str | None = None):
+    """Forecasts saved before the result was known, newest first. ``actual`` is null until then."""
+    if days not in HORIZON_BY_DAYS:
+        raise HTTPException(400, f"days must be one of {list(HORIZON_BY_DAYS)}")
+    sym = resolve(symbol, exchange)
+    df = record.joined()
+    df = df[(df["symbol"] == sym) & (df["days"] == days)].sort_values("as_of", ascending=False)
+    rows = df.head(limit).astype(object)
+    return {"symbol": sym, "days": days, "recorded": sym in record.recorded_symbols(),
+            "summary": record.summary(rows=df)["by_days"].get(str(days)),
+            "rows": rows.where(rows.notna(), None).to_dict("records")}
 
 
 def _run_model(sym: str, task: str, fn):

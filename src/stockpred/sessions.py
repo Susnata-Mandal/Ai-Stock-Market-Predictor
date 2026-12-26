@@ -49,6 +49,18 @@ def last_session(market: str, now: datetime | None = None) -> pd.Timestamp:
     return day
 
 
+def closing_now(market: str, now: datetime | None = None) -> bool:
+    """True while today's closing price may be public but is not in our data yet.
+
+    US trading stops at 13:00 on a few half days, so the US window starts then.
+    """
+    tz, final = CLOSES[market]
+    local = (now or datetime.now(tz)).astimezone(tz)
+    start = time(15, 30) if market == "IN" else time(13, 0)
+    day = pd.Timestamp(local.date())
+    return day.weekday() < 5 and day not in holidays(market) and start <= local.time() < final
+
+
 def last_close_time(market: str, now: datetime | None = None) -> float:
     """When the latest weekday's closing price became final, as a Unix timestamp."""
     tz, close = CLOSES[market]

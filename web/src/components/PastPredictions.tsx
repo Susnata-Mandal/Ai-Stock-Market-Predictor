@@ -5,6 +5,8 @@ import { ColorType, createChart, LineSeries, type UTCTimestamp } from "lightweig
 import { api, type Past } from "@/lib/api";
 import { day, money, pct } from "@/lib/format";
 import { PREDICTION } from "./predictionSeries";
+import RightWrongChart from "./RightWrongChart";
+import SavedForecasts from "./SavedForecasts";
 import Skeleton from "./Skeleton";
 
 const AHEAD: [number, string][] = [[1, "1 day"], [5, "1 week"], [21, "1 month"], [63, "3 months"]];
@@ -106,6 +108,7 @@ export default function PastPredictions({ symbol, currency }: { symbol: string; 
           <li>The real price stayed inside the likely range <b className="text-white">{pct(s.inside_range, 0, false)}</b> of the time. The aim is 80%.</li>
           <li>The predicted price missed by <b className="text-white">{pct(s.average_miss, 1, false)}</b> on average. Assuming no change at all missed by {pct(s.no_change_miss, 1, false)}.</li>
         </ul>
+        <RightWrongChart past={past} />
         <PastChart past={past} currency={currency} />
         <p className="text-sm text-slate-400">
           {past.days === 1
@@ -113,6 +116,7 @@ export default function PastPredictions({ symbol, currency }: { symbol: string; 
             : `These ${s.n} predictions overlap, because a new one was made every day. Treat the percentages as a rough guide for this one share.`}
         </p>
       </>}
+      <SavedForecasts symbol={symbol} days={days} currency={currency} />
     </div>
   );
 }

@@ -80,6 +80,8 @@ def test_forecast_and_past_predictions(client, panel):
         assert j["dates"][5] == str(close.index[i + days].date())
         assert np.isclose(j["actual"][5], close.iloc[i + days])
         inside = [lo <= a <= hi for lo, a, hi in zip(j["low"], j["actual"], j["high"])]
+        same_way = [(p > 0) == (a > 0) for p, a in zip(j["predicted_change"], j["actual_change"])]
+        assert same_way == j["direction_right"]
         assert inside == j["inside_range"] and np.isclose(np.mean(inside), j["summary"]["inside_range"])
     assert client.get("/api/stocks/S0.NS/past", params={"days": 2}).status_code == 400
 

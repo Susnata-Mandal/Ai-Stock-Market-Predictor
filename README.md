@@ -23,7 +23,7 @@ Yahoo Finance ──► src/stockpred (data, features, models, evaluation, senti
 | `api/` | FastAPI backend serving prices, forecasts, news and the model report |
 | `web/` | Next.js 16 website (React 19, Tailwind 4, TradingView Lightweight Charts, Recharts) |
 | `app/` | First Streamlit prototype (kept for reference) |
-| `scripts/` | `download_data.py`, `train.py`, `evaluate.py`, `save_news.py` |
+| `scripts/` | `download_data.py`, `train.py`, `evaluate.py`, `save_news.py`, `save_forecasts.py` |
 | `reports/` | Walk-forward results shown on the Model report page |
 | `data/market_holidays.csv` | Days the Indian and US markets are closed, used for prediction dates. Add each new year's list in December |
 | `tests/` | pytest suite, runs offline with synthetic data |
@@ -80,10 +80,24 @@ Full list with a try-it page: http://localhost:8000/docs
 | `/api/stocks/TCS.NS/forecast` | Prediction for 1 day, 1 week, 1 month and 3 months |
 | `/api/stocks/TCS.NS/past?days=1` | Last year's predictions next to the real prices (`days`: 1, 5, 21 or 63) |
 | `/api/stocks/TCS.NS/news` | Headlines, their mood, and `alert` when recent news is strongly one-sided |
+| `/api/stocks/TCS.NS/record?days=1` | Forecasts saved in advance, with the real result once it is known |
+| `/api/record` | How all saved forecasts have done so far |
 | `/api/report` | Results of the past-year tests |
 
 **Past predictions.** `train.py` makes two models for each period. The live one learns from all
 prices. The other never sees the last year, and only that one is used for past predictions.
+
+**Forecast record.** While the API runs, it saves the day's forecasts for the Nifty 50, AAPL, NVDA,
+MSFT and GOOGL to `data/forecast_record/predictions.csv`, with the time they were made. Rows are only
+added, never changed. When the real price is known, it goes into `results.csv` beside it. On days the
+site is not open, run `python scripts/save_forecasts.py`. Commit and push the folder the same day, so
+Git shows that the forecasts came before the results:
+
+```bash
+git add data/forecast_record && git commit -m "Save today's forecasts" && git push
+```
+
+Set `SAVE_FORECASTS=0` to turn this off.
 
 **News is not part of the prediction.** Free sources keep only recent headlines, so there is no
 history to test it on yet. While the API runs, it saves headlines once a day for the stocks the
