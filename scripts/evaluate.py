@@ -16,9 +16,10 @@ sys.path.insert(0, str(ROOT / "src"))
 import pandas as pd  # noqa: E402
 
 from stockpred import evaluation as ev  # noqa: E402
+from stockpred import overnight  # noqa: E402
 from stockpred.data import load_many, load_prices  # noqa: E402
 from stockpred.features import build_dataset, feature_columns  # noqa: E402
-from stockpred.models import DriftBaseline, LightGBMModel, MomentumBaseline, ZeroBaseline  # noqa: E402
+from stockpred.models import DriftBaseline, EveningLightGBM, LightGBMModel, MomentumBaseline, ZeroBaseline  # noqa: E402
 from stockpred.tickers import nifty50, sp500  # noqa: E402
 
 UNIVERSES = {"nifty50": (nifty50, "^NSEI", "^INDIAVIX"), "sp500": (sp500, "^GSPC", "^VIX")}
@@ -38,8 +39,11 @@ def main() -> None:
     stocks, index_sym, vix_sym = UNIVERSES[args.universe]
     symbols = [s.symbol for s in stocks()][: args.limit]
     prices = load_many(symbols)
-    data = build_dataset(prices, load_prices(index_sym), load_prices(vix_sym), {"h": args.horizon})
-    feats = feature_columns(data)
+    index, market = load_prices(index_sym), "IN" if args.universe == "nifty50" else "US"
+    use_night = args.horizon in overnight.HORIZONS[market]
+    night = overnight.features(index.index, market, {s: load_prices(s) for s in overnight.SOURCES[market]})
+    data = build_dataset(prices, index, load_prices(vix_sym), {"h": args.horizon}, night=night)
+    feats = feature_columns(data, night=use_night)
     print(f"{len(prices)} stocks, {len(data):,} rows, {len(feats)} features")
 
     chosen = args.models.split(",")
@@ -47,7 +51,7 @@ def main() -> None:
     if "baselines" in chosen:
         factories += [ZeroBaseline, DriftBaseline, MomentumBaseline]
     if "lightgbm" in chosen:
-        factories.append(LightGBMModel)
+        factories += [LightGBMModel, EveningLightGBM] if use_night else [LightGBMModel]
     for cell in ("gru", "lstm"):
         if cell in chosen:
             from stockpred.deep import SEQ_FEATURES, RecurrentModel, SequenceIndex
@@ -69,7 +73,9 @@ def main() -> None:
     print(by_year.round(3))
     if args.horizon == 1:
         rows = {}
-        for m in [m for m in ["LightGBM", "GRU", "LSTM", "Momentum rule"] if m in set(preds["model"])]:
+        # The overnight signals are only known after the closing price is gone, so a model
+        # using them cannot buy at that price. Pretend trading uses the evening model.
+        for m in [m for m in ["LightGBM evening", "GRU", "LSTM", "Momentum rule"] if m in set(preds["model"])]:
             daily = ev.backtest(preds, m)
             rows[m] = ev.performance(daily["strategy"])
             rows["Buy and hold"] = ev.performance(daily["buy_and_hold"])

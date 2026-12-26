@@ -2,7 +2,7 @@ export const metadata = { title: "About · AI Stock Market Predictor" };
 
 const steps = [
   ["Data", "Daily prices for NSE, BSE and US stocks from Yahoo Finance, back to 2010, plus Nifty 50, Sensex, S&P 500, Nasdaq and the VIX fear indices."],
-  ["Features", "40 signals computed only from past data: returns over several windows, volatility, moving averages, RSI, MACD, Bollinger bands, ATR, volume and market context."],
+  ["Features", "40 signals computed only from past data: returns over several windows, volatility, moving averages, RSI, MACD, Bollinger bands, ATR, volume and market context. For short periods, also how foreign markets moved overnight, before the market opens."],
   ["Models", "LightGBM (machine learning) makes the predictions on this site. Simple baselines and a GRU recurrent neural network (deep learning) are tested against it. Each predicts the return, the chance of rising and an 80% range."],
   ["Testing", "Walk-forward: train on earlier years, test on the next, with a gap so no future data leaks in. Ranges are calibrated on held-out recent data."],
   ["News", "Recent headlines from Google News scored with FinBERT or VADER, shown next to the forecast as context."],

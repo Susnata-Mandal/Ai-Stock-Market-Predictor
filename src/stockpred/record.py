@@ -67,7 +67,17 @@ def results(folder: Path | None = None) -> pd.DataFrame:
 
 def joined(folder: Path | None = None) -> pd.DataFrame:
     """Every saved prediction, with its result where that is known."""
-    return predictions(folder).merge(results(folder), on=KEY, how="left")
+    df = predictions(folder).merge(results(folder), on=KEY, how="left")
+    # Judged here rather than read from the file, so old and new rows follow the same rule.
+    df["direction_right"] = [_right(p.predicted, p.last_close, p.actual) for p in df.itertuples()]
+    return df
+
+
+def _right(predicted: float, last: float, actual: float) -> bool | None:
+    """Did the price go the predicted way? None without a result or a clear prediction."""
+    if pd.isna(actual) or not fc.is_clear(predicted, last):
+        return None
+    return bool((predicted > last) == (actual > last))
 
 
 def _predict(symbol: str, prices: pd.DataFrame) -> list[dict]:
@@ -95,7 +105,7 @@ def _check(prices: pd.DataFrame, waiting: pd.DataFrame) -> list[dict]:
         actual = p.last_close * close.iloc[i] / close.loc[made_on]
         rows.append({"symbol": p.symbol, "as_of": p.as_of, "days": p.days,
                      "result_date": str(close.index[i].date()), "actual": round(float(actual), 4),
-                     "direction_right": bool((p.predicted > p.last_close) == (actual > p.last_close)),
+                     "direction_right": _right(p.predicted, p.last_close, actual),
                      "inside_range": bool(p.low <= actual <= p.high), "checked_at": _now()})
     return rows
 
@@ -138,9 +148,10 @@ def summary(folder: Path | None = None, rows: pd.DataFrame | None = None) -> dic
     out = {}
     for days, g in df.groupby("days"):
         done = g.dropna(subset=["actual"])
+        judged = done["direction_right"].dropna().astype(bool)
         out[str(days)] = {
             "saved": len(g), "finished": len(done),
-            "direction_right": float(done["direction_right"].astype(bool).mean()) if len(done) else None,
+            "clear": len(judged), "direction_right": float(judged.mean()) if len(judged) else None,
             "inside_range": float(done["inside_range"].astype(bool).mean()) if len(done) else None}
     return {"stocks": int(df["symbol"].nunique()), "first_day": None if df.empty else str(df["as_of"].min()),
             "last_day": None if df.empty else str(df["as_of"].max()), "by_days": out}

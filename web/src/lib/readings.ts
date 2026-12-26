@@ -48,14 +48,14 @@ export function forecastSummary(forecasts: Forecast[]): string {
 }
 
 /** How often the direction was right in past tests, by days ahead: the live model against the simple guess. */
-export function pastTests(report: Report | null, market: string): Record<number, { model: number; simple: number }> {
-  const out: Record<number, { model: number; simple: number }> = {};
+export function pastTests(report: Report | null, market: string): Record<number, { model: number; evening?: number; simple: number }> {
+  const out: Record<number, { model: number; evening?: number; simple: number }> = {};
   const universe = market === "IN" ? "nifty50" : "sp500";
   for (const [tag, entry] of Object.entries(report ?? {})) {
     const m = tag.match(/^(\w+?)_h(\d+)_baselines-lightgbm$/);
     const accuracy = (name: string) => entry.summary.find((r) => r.model === name)?.direction_accuracy;
-    const model = accuracy("LightGBM"), simple = accuracy("No-change baseline");
-    if (m?.[1] === universe && typeof model === "number" && typeof simple === "number") out[Number(m[2])] = { model, simple };
+    const model = accuracy("LightGBM"), simple = accuracy("No-change baseline"), evening = accuracy("LightGBM evening");
+    if (m?.[1] === universe && typeof model === "number" && typeof simple === "number") out[Number(m[2])] = { model, simple, evening: typeof evening === "number" ? evening : undefined };
   }
   return out;
 }

@@ -35,7 +35,7 @@ export type Prices = {
 export type Forecast = {
   horizon: string; days: number; target_date: string; p_up: number;
   expected_return: number; low_return: number; high_return: number;
-  expected_price: number; low_price: number; high_price: number;
+  expected_price: number; low_price: number; high_price: number; includes_overnight: boolean;
 };
 
 export type ForecastResponse = {
@@ -49,9 +49,11 @@ export type Past = {
   symbol: string; horizon: string; days: number; from: string; trained_until: string;
   made_on: string[]; dates: string[]; actual: number[]; predicted: number[]; low: number[]; high: number[];
   predicted_change: number[]; actual_change: number[];
-  inside_range: boolean[]; direction_right: boolean[];
+  inside_range: boolean[]; includes_overnight: boolean; clear_move: number;
+  /** null when the predicted change was too small to call up or down. */
+  direction_right: (boolean | null)[];
   summary: {
-    n: number; direction_right: number; simple_guess: "up" | "down"; simple_right: number;
+    n: number; n_clear: number; direction_right: number | null; simple_guess: "up" | "down"; simple_right: number | null;
     inside_range: number; average_miss: number; no_change_miss: number;
   };
 };
@@ -59,7 +61,7 @@ export type Past = {
 /** Forecasts saved before the result was known. The result fields are null until that day has passed. */
 export type SavedForecasts = {
   symbol: string; days: number; recorded: boolean;
-  summary: { saved: number; finished: number; direction_right: number | null; inside_range: number | null } | null;
+  summary: { saved: number; finished: number; clear: number; direction_right: number | null; inside_range: number | null } | null;
   rows: {
     as_of: string; made_at: string; target_date: string; last_close: number; predicted: number; low: number; high: number;
     result_date: string | null; actual: number | null; direction_right: boolean | null; inside_range: boolean | null;

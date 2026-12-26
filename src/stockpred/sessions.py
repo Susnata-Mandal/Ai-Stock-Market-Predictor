@@ -13,12 +13,22 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 
 from .config import DATA_DIR
+from .tickers import market_of
 
 # Closing time, plus half an hour for the official closing price to reach Yahoo.
 CLOSES = {
     "IN": (ZoneInfo("Asia/Kolkata"), time(16, 0)),
     "US": (ZoneInfo("America/New_York"), time(16, 30)),
+    # Only for the foreign indices used as overnight signals. We keep no holiday list for these two.
+    "JP": (ZoneInfo("Asia/Tokyo"), time(16, 0)),
+    "HK": (ZoneInfo("Asia/Hong_Kong"), time(16, 40)),
 }
+FOREIGN_INDICES = {"^N225": "JP", "^HSI": "HK"}
+
+
+def clock_of(symbol: str) -> str:
+    """Which market's opening days and closing time a symbol follows."""
+    return FOREIGN_INDICES.get(symbol) or market_of(symbol)
 
 
 @lru_cache(maxsize=None)

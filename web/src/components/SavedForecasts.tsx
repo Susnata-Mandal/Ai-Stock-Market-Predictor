@@ -27,9 +27,9 @@ export default function SavedForecasts({ symbol, days, currency }: { symbol: str
       <p className="mt-1 max-w-3xl text-sm text-slate-400">
         Each one was saved with its date and time before the closing price was known, and is never changed. The real price is filled in afterwards.
       </p>
-      {s && s.finished > 0 && s.direction_right != null && s.inside_range != null && (
+      {s && s.finished > 0 && s.inside_range != null && (
         <p className="num mt-2 text-sm text-slate-300">
-          {s.finished} finished so far: up or down was right {pct(s.direction_right, 0, false)} of the time, and the price was inside the likely range {pct(s.inside_range, 0, false)} of the time.
+          {s.finished} finished so far: {s.direction_right != null && `up or down was right on ${pct(s.direction_right, 0, false)} of ${s.clear} clear predictions, and `}the price was inside the likely range {pct(s.inside_range, 0, false)} of the time.
         </p>
       )}
       {!saved.rows.length ? <p className="mt-3 text-sm text-slate-300">None saved yet. The first ones appear a few minutes after the prediction server starts.</p> : (
@@ -48,7 +48,7 @@ export default function SavedForecasts({ symbol, days, currency }: { symbol: str
                   <td className="py-2 pr-4">{m(r.low)} to {m(r.high)}</td>
                   <td className="py-2 pr-4">{r.actual == null ? "Not known yet" : m(r.actual)}</td>
                   <td className={`py-2 pr-4 ${r.direction_right == null ? "text-slate-400" : r.direction_right ? "text-emerald-400" : "text-rose-400"}`}>
-                    {r.direction_right == null ? "Waiting" : r.direction_right ? "Right" : "Wrong"}
+                    {r.actual == null ? "Waiting" : r.direction_right == null ? "No clear prediction" : r.direction_right ? "Right" : "Wrong"}
                   </td>
                 </tr>
               ))}

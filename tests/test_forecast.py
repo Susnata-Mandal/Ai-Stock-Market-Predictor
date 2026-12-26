@@ -17,7 +17,7 @@ from tests_helpers import synthetic_panel
 @pytest.fixture(scope="module")
 def panel():
     stocks, index = synthetic_panel(n=4, start="2016-01-01")
-    return {**stocks, "^NSEI": index, "^INDIAVIX": index}
+    return {**stocks, "^NSEI": index, "^INDIAVIX": index, "^GSPC": index, "^VIX": index}
 
 
 @pytest.fixture(scope="module")
@@ -80,10 +80,36 @@ def test_forecast_and_past_predictions(client, panel):
         assert j["dates"][5] == str(close.index[i + days].date())
         assert np.isclose(j["actual"][5], close.iloc[i + days])
         inside = [lo <= a <= hi for lo, a, hi in zip(j["low"], j["actual"], j["high"])]
-        same_way = [(p > 0) == (a > 0) for p, a in zip(j["predicted_change"], j["actual_change"])]
+        same_way = [(p > 0) == (a > 0) if abs(p) >= fc.CLEAR_MOVE else None
+                    for p, a in zip(j["predicted_change"], j["actual_change"])]
+        judged = [x for x in same_way if x is not None]
+        assert j["summary"]["n_clear"] == len(judged)
+        assert j["summary"]["direction_right"] == (pytest.approx(np.mean(judged)) if judged else None)
         assert same_way == j["direction_right"]
         assert inside == j["inside_range"] and np.isclose(np.mean(inside), j["summary"]["inside_range"])
     assert client.get("/api/stocks/S0.NS/past", params={"days": 2}).status_code == 400
+
+
+def test_overnight_model_is_used_only_when_the_night_is_over(trained, monkeypatch, panel):
+    assert fc.load_market("IN")[0]["morning"] == ["1 day"]
+    for known in (False, True):
+        monkeypatch.setattr(fc.overnight, "known", lambda *a, known=known: known)
+        f = fc.forecast("S0.NS", panel["S0.NS"])["forecasts"]
+        assert [x["includes_overnight"] for x in f] == [known, False]
+
+
+def test_forecast_works_without_foreign_prices(trained, monkeypatch):
+    load = fc.load_prices
+
+    def no_foreign(symbol, **kw):
+        if symbol in ("^GSPC", "^VIX"):
+            raise data_mod.DataUnavailableError("busy")
+        return load(symbol)
+
+    monkeypatch.setattr(fc, "load_prices", no_foreign)
+    assert not fc.forecast("S0.NS")["forecasts"][0]["includes_overnight"]
+    with pytest.raises(data_mod.DataUnavailableError):
+        fc.past_predictions("S0.NS", "1 day")
 
 
 def test_past_predictions_do_not_use_later_prices(trained, panel):

@@ -58,16 +58,21 @@ class MomentumBaseline(ZeroBaseline):
 
 
 class LightGBMModel:
-    """Gradient-boosted trees: one regressor, one classifier, two quantile models."""
+    """Gradient-boosted trees: one regressor, one classifier, two quantile models.
+
+    Few small trees, on purpose. Daily returns are mostly noise, and in tests on 2021-2024
+    bigger models and longer training (400 or 1000 trees of 31 leaves) did worse on new
+    data, because they learned the noise.
+    """
 
     name = "LightGBM"
 
-    def __init__(self, n_estimators: int = 400, learning_rate: float = 0.03, num_leaves: int = 31,
-                 min_child_samples: int = 200, seed: int = 0):
+    def __init__(self, n_estimators: int = 150, learning_rate: float = 0.02, num_leaves: int = 7,
+                 min_child_samples: int = 2000, seed: int = 0):
         self.params = dict(n_estimators=n_estimators, learning_rate=learning_rate,
                            num_leaves=num_leaves, min_child_samples=min_child_samples,
-                           subsample=0.8, subsample_freq=1, colsample_bytree=0.8,
-                           reg_lambda=1.0, random_state=seed, verbose=-1, n_jobs=-1)
+                           subsample=0.8, subsample_freq=1, colsample_bytree=0.5,
+                           reg_lambda=10.0, random_state=seed, verbose=-1, n_jobs=-1)
 
     def fit(self, X: pd.DataFrame, y: pd.Series, calib_frac: float = 0.15):
         """Fit, then widen the quantile band so it covers 80% on held-out recent data.
@@ -109,6 +114,22 @@ class LightGBMModel:
     def importance(self) -> pd.Series:
         imp = self.clf.booster_.feature_importance("gain")
         return pd.Series(imp, index=self.feature_names).sort_values(ascending=False)
+
+
+class EveningLightGBM(LightGBMModel):
+    """The same model without the overnight signals, as used right after the market closes."""
+
+    name = "LightGBM evening"
+
+    def fit(self, X, y, calib_frac: float = 0.15):
+        return super().fit(self._known(X), y, calib_frac)
+
+    def predict(self, X):
+        return super().predict(self._known(X))
+
+    @staticmethod
+    def _known(X: pd.DataFrame) -> pd.DataFrame:
+        return X[[c for c in X.columns if not c.startswith("night_")]]
 
 
 def all_models() -> list:
