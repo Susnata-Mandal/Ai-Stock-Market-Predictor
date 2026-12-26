@@ -1,17 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { api, type News } from "@/lib/api";
+import type { News } from "@/lib/api";
 import Skeleton from "./Skeleton";
 
-export default function NewsPanel({ symbol }: { symbol: string }) {
-  const [news, setNews] = useState<News | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    api<News>(`/api/stocks/${encodeURIComponent(symbol)}/news`).then(setNews).catch((e) => setError(e.message));
-  }, [symbol]);
-
+export default function NewsPanel({ news, error }: { news: News | null; error: string | null }) {
   if (error)
     return (
       <div className="card text-sm text-slate-400" title={error}>

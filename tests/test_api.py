@@ -60,3 +60,42 @@ def test_unlisted_symbol_falls_back_to_us(client, monkeypatch, prices):
 def test_index_is_in_points_with_a_name(client):
     j = client.get("/api/stocks/^NSEI/summary").json()
     assert j["name"] == "NIFTY 50" and j["currency"] == "POINTS"
+
+
+def test_yahoo_trouble_is_not_reported_as_an_unknown_share(client, monkeypatch):
+    import stockpred.data as data
+
+    def busy(symbol, **kw):
+        raise data.DataUnavailableError("Yahoo Finance is limiting requests.")
+
+    monkeypatch.setattr(data, "load_prices", busy)
+    r = client.get("/api/stocks/SOMETHING/summary")
+    assert r.status_code == 503 and "limiting" in r.json()["detail"]
+    assert client.get("/api/indices").status_code == 503
+
+
+def test_bad_requests(client):
+    assert client.get("/api/stocks/VOD.L/summary").status_code == 400
+    assert client.get("/api/stocks/A B/summary").status_code == 400
+    assert client.get("/api/search", params={"q": "tata", "limit": -1}).status_code == 422
+    assert client.get("/api/stocks/brk.b/summary").json()["symbol"] == "BRK-B"
+
+
+def test_requests_at_the_same_time_share_one_download(client, monkeypatch, prices):
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+
+    import stockpred.data as data
+    from api import main
+
+    calls = []
+
+    def slow(symbol, **kw):
+        calls.append(symbol)
+        time.sleep(0.2)
+        return prices
+
+    monkeypatch.setattr(data, "load_prices", slow)
+    with ThreadPoolExecutor(5) as pool:
+        list(pool.map(main.prices, ["TCS.NS"] * 5))
+    assert calls == ["TCS.NS"]

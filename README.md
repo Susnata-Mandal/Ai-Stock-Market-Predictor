@@ -23,7 +23,7 @@ Yahoo Finance ──► src/stockpred (data, features, models, evaluation, senti
 | `api/` | FastAPI backend serving prices, forecasts, news and the model report |
 | `web/` | Next.js 16 website (React 19, Tailwind 4, TradingView Lightweight Charts, Recharts) |
 | `app/` | First Streamlit prototype (kept for reference) |
-| `scripts/` | `download_data.py`, `train.py`, `evaluate.py` |
+| `scripts/` | `download_data.py`, `train.py`, `evaluate.py`, `save_news.py` |
 | `reports/` | Walk-forward results shown on the Model report page |
 | `data/market_holidays.csv` | Days the Indian and US markets are closed, used for prediction dates. Add each new year's list in December |
 | `tests/` | pytest suite, runs offline with synthetic data |
@@ -38,8 +38,8 @@ python -m venv .venv
 source .venv/bin/activate              # Windows: .venv\Scripts\activate
 pip install -r requirements-dev.txt
 
-python scripts/train.py --market IN               # about 2 minutes
-python scripts/train.py --market US --limit 120   # about 5 minutes
+python scripts/train.py --market IN               # about 5 minutes
+python scripts/train.py --market US --limit 120   # about 15 minutes
 
 uvicorn api.main:app --reload          # API on http://localhost:8000 (docs at /docs)
 
@@ -65,6 +65,31 @@ python scripts/evaluate.py --universe sp500 --limit 120 --horizon 1
 python scripts/evaluate.py --universe nifty50 --horizon 1 --models baselines,lightgbm,gru --first-test-year 2024
 pytest -q
 ```
+
+## What the API offers
+
+Full list with a try-it page: http://localhost:8000/docs
+
+| Address | What it returns |
+| --- | --- |
+| `/api/health` | Whether the models are trained and how much news is saved |
+| `/api/search?q=tata` | Matching shares |
+| `/api/indices` | Nifty 50, Sensex, S&P 500, NASDAQ |
+| `/api/stocks/TCS.NS/summary` | Last price and key numbers |
+| `/api/stocks/TCS.NS/prices?period=1Y` | Prices and indicators |
+| `/api/stocks/TCS.NS/forecast` | Prediction for 1 day, 1 week, 1 month and 3 months |
+| `/api/stocks/TCS.NS/past?days=1` | Last year's predictions next to the real prices (`days`: 1, 5, 21 or 63) |
+| `/api/stocks/TCS.NS/news` | Headlines, their mood, and `alert` when recent news is strongly one-sided |
+| `/api/report` | Results of the past-year tests |
+
+**Past predictions.** `train.py` makes two models for each period. The live one learns from all
+prices. The other never sees the last year, and only that one is used for past predictions.
+
+**News is not part of the prediction.** Free sources keep only recent headlines, so there is no
+history to test it on yet. While the API runs, it saves headlines once a day for the stocks the
+models were trained on, to `data/news/headlines.db`. On days the site is not open, run
+`python scripts/save_news.py`. Keep a copy of that file: it is not in Git and cannot be
+downloaded again later. Set `SAVE_NEWS=0` to turn saving off.
 
 ## Results so far (Nifty 50, walk-forward, test years 2018–2026)
 

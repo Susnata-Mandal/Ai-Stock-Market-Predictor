@@ -34,3 +34,15 @@ def test_universe_lists():
     us = sp500()
     assert len(us) > 490
     assert "BRK-B" in {s.symbol for s in us}
+
+
+def test_us_share_classes_use_a_dash():
+    assert to_yahoo("brk.b", "US") == "BRK-B"
+    assert to_yahoo("M&M", "NSE") == "M&M.NS"
+
+
+@pytest.mark.parametrize("typed", ["VOD.L", "SAP.DE", "A B", "../x", "^FTSE", "EURUSD=X", "TOOLONGNAME"])
+def test_symbols_from_other_markets_are_refused(typed):
+    """They used to be shown in dollars and predicted by the US model."""
+    with pytest.raises(ValueError):
+        to_yahoo(typed, "US")

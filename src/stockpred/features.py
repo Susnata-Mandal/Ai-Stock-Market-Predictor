@@ -76,13 +76,21 @@ def build_dataset(
     vix_df: pd.DataFrame | None,
     horizons: dict[str, int],
     min_history: int = 252,
+    fill_market: bool = False,
 ) -> pd.DataFrame:
     """Stack all stocks into one long table: (date, symbol) rows, features + targets.
 
     Market features are joined on date and stock-vs-market relative returns added.
+    ``fill_market`` reuses the last known market values (up to 3 days old) when Yahoo
+    has the stock's newest day but not yet the index's.
     """
     mkt = market_features(index_df, vix_df)
     parts = []
+    if fill_market:
+        days = mkt.index
+        for df in prices.values():
+            days = days.union(df.index)
+        mkt = mkt.reindex(days).ffill(limit=3)
     for sym, df in prices.items():
         if len(df) < min_history + 10:
             continue
@@ -93,6 +101,8 @@ def build_dataset(
         f = f.iloc[min_history:]
         f["symbol"] = sym
         parts.append(f)
+    if not parts:
+        raise ValueError(f"at least {min_history + 10} trading days (about a year) are needed")
     data = pd.concat(parts).reset_index().set_index(["Date", "symbol"]).sort_index()
     return data.replace([np.inf, -np.inf], np.nan)
 

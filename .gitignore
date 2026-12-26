@@ -4,10 +4,12 @@ __pycache__/
 venv/
 .pytest_cache/
 data/cache/
+data/news/
 models/*.keras
 models/*.pkl
 models/*.joblib
 models/meta_*.json
+models/*.tmp
 .env
 .streamlit/secrets.toml
 .DS_Store

@@ -41,6 +41,14 @@ def last_final_day(market: str, now: datetime | None = None) -> pd.Timestamp:
     return pd.Timestamp(day)
 
 
+def last_session(market: str, now: datetime | None = None) -> pd.Timestamp:
+    """Latest trading day whose closing price is final."""
+    day, off = last_final_day(market, now), set(holidays(market))
+    while day.weekday() >= 5 or day in off:
+        day -= pd.Timedelta(days=1)
+    return day
+
+
 def last_close_time(market: str, now: datetime | None = None) -> float:
     """When the latest weekday's closing price became final, as a Unix timestamp."""
     tz, close = CLOSES[market]

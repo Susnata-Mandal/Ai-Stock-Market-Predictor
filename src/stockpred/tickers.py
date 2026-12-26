@@ -6,6 +6,7 @@ Yahoo Finance symbols: NSE stocks end in ``.NS`` (RELIANCE.NS), BSE stocks in
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from functools import lru_cache
 
@@ -15,6 +16,10 @@ from .config import UNIVERSE_DIR
 
 EXCHANGE_SUFFIX = {"NSE": ".NS", "BSE": ".BO", "US": ""}
 SUFFIX_CURRENCY = {".NS": "INR", ".BO": "INR"}
+INDIAN_INDICES = {"^NSEI", "^BSESN", "^INDIAVIX", "^NSEBANK"}
+US_INDICES = {"^GSPC", "^IXIC", "^DJI", "^RUT", "^VIX"}
+INDIAN_SYMBOL = re.compile(r"[A-Z0-9][A-Z0-9&-]{0,19}\.(NS|BO)")
+US_SYMBOL = re.compile(r"[A-Z]{1,5}(-[A-Z]{1,2})?")
 
 
 @dataclass(frozen=True)
@@ -41,17 +46,32 @@ def to_yahoo(symbol: str, exchange: str = "NSE") -> str:
     s = symbol.strip().upper()
     if not s:
         raise ValueError("Ticker is empty")
-    if s.startswith("^") or s.endswith((".NS", ".BO")):
-        return s
+    if s.startswith("^"):
+        if s in INDIAN_INDICES | US_INDICES:
+            return s
+        raise ValueError(f"{s} is not an index this app knows. Try one of: "
+                         + ", ".join(sorted(INDIAN_INDICES | US_INDICES)))
+    if s.endswith((".NS", ".BO")):
+        return _checked(s, INDIAN_SYMBOL)
     if exchange not in EXCHANGE_SUFFIX:
         raise ValueError(f"Unknown exchange {exchange!r}; use NSE, BSE or US")
-    return s + EXCHANGE_SUFFIX[exchange]
+    if exchange == "US":
+        # Yahoo writes share classes with a dash: BRK.B is BRK-B.
+        return _checked(re.sub(r"\.([A-C])$", r"-\1", s), US_SYMBOL)
+    return _checked(s + EXCHANGE_SUFFIX[exchange], INDIAN_SYMBOL)
+
+
+def _checked(s: str, pattern: re.Pattern) -> str:
+    if not pattern.fullmatch(s):
+        raise ValueError(f"{s} is not a share symbol this app can use. It covers NSE (.NS), BSE (.BO) "
+                         "and US shares, for example RELIANCE.NS, TCS.BO or AAPL.")
+    return s
 
 
 def market_of(symbol: str) -> str:
     """'IN' for NSE/BSE symbols and Indian indices, else 'US'."""
     s = symbol.upper()
-    if s.endswith((".NS", ".BO")) or s in {"^NSEI", "^BSESN", "^INDIAVIX", "^NSEBANK"}:
+    if s.endswith((".NS", ".BO")) or s in INDIAN_INDICES:
         return "IN"
     return "US"
 

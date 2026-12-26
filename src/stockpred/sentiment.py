@@ -7,7 +7,7 @@ and ``torch``) or VADER (a small word-list scorer, no download, used as fallback
 
 Free news sources only keep recent headlines, so sentiment cannot be tested
 over past years the way prices can. The app shows it as live context next to
-the model's forecast; daily scores are saved so a history builds up over time.
+the model's forecast. ``news_store`` saves the headlines daily, so a history builds up over time.
 """
 
 from __future__ import annotations
@@ -50,9 +50,14 @@ def parse_rss(xml_text: str) -> pd.DataFrame:
         if source and title.endswith(f" - {source}"):
             title = title[: -len(source) - 3]
         pub = item.findtext("pubDate")
-        ts = pd.Timestamp(email.utils.parsedate_to_datetime(pub)).tz_convert("UTC") if pub else pd.NaT
+        try:
+            ts = pd.to_datetime(email.utils.parsedate_to_datetime(pub), utc=True) if pub else pd.NaT
+        except ValueError:
+            ts = pd.NaT
         rows.append({"published": ts, "title": title, "source": source, "link": item.findtext("link")})
     df = pd.DataFrame(rows, columns=["published", "title", "source", "link"])
+    df = df[df["title"] != ""]
+    df["published"] = pd.to_datetime(df["published"], utc=True)
     return df.drop_duplicates("title").sort_values("published", ascending=False, ignore_index=True)
 
 
@@ -104,8 +109,34 @@ def summarize(headlines: pd.DataFrame, scores: list[float], half_life_days: floa
     df = headlines.assign(score=scores)
     now = df["published"].max()
     age = (now - df["published"]).dt.total_seconds() / 86400
-    w = 0.5 ** (age.fillna(age.max()) / half_life_days)
+    w = 0.5 ** (age.fillna(7.0) / half_life_days)
     s = float((df["score"] * w).sum() / w.sum())
     label = "Positive" if s > 0.15 else "Negative" if s < -0.15 else "Neutral"
     return {"score": s, "label": label, "n": len(df),
             "positive": int((df["score"] > 0.15).sum()), "negative": int((df["score"] < -0.15).sum())}
+
+
+# A warning needs several fresh headlines that mostly agree, so one odd headline is not enough.
+ALERT_DAYS, ALERT_MIN_HEADLINES, ALERT_SCORE, ALERT_SHARE = 3, 3, 0.35, 0.6
+
+
+def news_alert(headlines: pd.DataFrame, scores: list[float], now: pd.Timestamp | None = None) -> dict | None:
+    """Warning for the forecast when the last days' news is strongly one-sided, else None.
+
+    The forecast itself reads prices only and is not changed by this.
+    """
+    if headlines.empty:
+        return None
+    now = now or pd.Timestamp.now(tz="UTC")
+    fresh = (headlines["published"] >= now - pd.Timedelta(days=ALERT_DAYS)).to_numpy()
+    s = pd.Series(scores, dtype=float)[fresh]
+    if len(s) < ALERT_MIN_HEADLINES or abs(s.mean()) < ALERT_SCORE:
+        return None
+    direction = "positive" if s.mean() > 0 else "negative"
+    agree = int((s > 0.15).sum() if direction == "positive" else (s < -0.15).sum())
+    if agree < ALERT_SHARE * len(s):
+        return None
+    return {"direction": direction, "score": float(s.mean()), "agree": agree, "n": len(s),
+            "message": f"Recent news is strongly {direction}: {agree} of {len(s)} headlines from the last "
+                       f"{ALERT_DAYS} days. The prediction is made from prices only and does not include this news, "
+                       "so the real price could move more than shown."}

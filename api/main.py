@@ -8,7 +8,10 @@ from __future__ import annotations
 
 import os
 import sys
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import asynccontextmanager
 from functools import wraps
 from pathlib import Path
 
@@ -22,33 +25,97 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from stockpred import indicators as ind  # noqa: E402
 from stockpred import data as data_mod  # noqa: E402
 from stockpred import forecast as fc  # noqa: E402
-from stockpred.config import INDICES, ROOT  # noqa: E402
+from stockpred import news_store  # noqa: E402
+from stockpred.config import HORIZONS, INDICES, ROOT  # noqa: E402
 from stockpred.tickers import currency_of, default_universe, market_of, to_yahoo  # noqa: E402
 
-app = FastAPI(title="AI Stock Market Predictor API", version="0.3.0")
+
+def _background(stop: threading.Event) -> None:
+    """Load the models before the first visitor needs them, then save news once a day."""
+    for market in fc.MARKETS:
+        try:
+            if fc.models_available(market):
+                fc.load_market(market)
+        except Exception as exc:
+            print(f"Could not load the {market} models: {exc}")
+    if os.environ.get("SAVE_NEWS", "1") == "0":
+        return
+    names = {s.symbol: s.name for s in default_universe()}
+    while not stop.is_set():
+        try:
+            done = news_store.collect(fc.tracked_symbols(), names, stop=stop.is_set)
+            if done["stocks_saved"]:
+                print(f"Saved news: {done}")
+        except Exception as exc:
+            print(f"Could not save news: {exc}")
+        stop.wait(3600)  # only stocks still missing today are fetched again
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    stop = threading.Event()
+    threading.Thread(target=_background, args=(stop,), daemon=True).start()
+    yield
+    stop.set()
+
+
+app = FastAPI(title="AI Stock Market Predictor API", version="0.4.0", lifespan=lifespan)
+ORIGINS = os.environ.get("ALLOWED_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000")
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=os.environ.get("ALLOWED_ORIGINS", "http://localhost:3000").split(","),
+    allow_origins=[o.strip().rstrip("/") for o in ORIGINS.split(",") if o.strip()],
     allow_methods=["GET"],
     allow_headers=["*"],
 )
 
 PERIOD_DAYS = {"1M": 31, "6M": 183, "1Y": 366, "3Y": 3 * 366, "5Y": 5 * 366, "MAX": None}
+HORIZON_BY_DAYS = {h: label for label, h in HORIZONS.items()}
 
 
-def ttl_cache(seconds: int):
-    """Tiny in-memory cache so repeated page loads don't re-download data."""
+def ttl_cache(seconds: int, maxsize: int = 200):
+    """Small in-memory cache so repeated page loads don't re-download data.
+
+    A stock page asks for several things at once. They wait for one download instead of
+    each starting their own. "Not found" is remembered too; prices from a failed refresh
+    are kept for only 2 minutes.
+    """
     def deco(fn):
         store: dict = {}
+        locks: dict = {}
+        guard = threading.Lock()
+
+        def fresh(args):
+            hit = store.get(args)
+            return hit if hit and time.time() < hit[0] else None
 
         @wraps(fn)
         def inner(*args):
-            hit = store.get(args)
-            if hit and time.time() - hit[0] < seconds:
-                return hit[1]
-            val = fn(*args)
-            store[args] = (time.time(), val)
-            return val
+            hit = fresh(args)
+            if hit is None:
+                with guard:
+                    lock = locks.setdefault(args, threading.Lock())
+                with lock:
+                    hit = fresh(args)
+                    if hit is None:
+                        keep, err, val = seconds, None, None
+                        try:
+                            val = fn(*args)
+                        except HTTPException as exc:
+                            if exc.status_code != 404:
+                                raise
+                            err = exc
+                        if getattr(val, "attrs", {}).get("stale"):
+                            keep = 120
+                        hit = (time.time() + keep, val, err)
+                        with guard:
+                            store[args] = hit
+                            while len(store) > maxsize:
+                                old = next(iter(store))
+                                store.pop(old)
+                                locks.pop(old, None)
+            if hit[2] is not None:
+                raise HTTPException(hit[2].status_code, hit[2].detail)
+            return hit[1]
 
         inner.cache_clear = store.clear
         return inner
@@ -72,6 +139,8 @@ def prices(symbol: str) -> pd.DataFrame:
         return data_mod.load_prices(symbol)
     except data_mod.NoDataError as exc:
         raise HTTPException(404, str(exc))
+    except data_mod.DataUnavailableError as exc:
+        raise HTTPException(503, str(exc))
     except Exception as exc:
         raise HTTPException(502, f"Could not download data for {symbol}: {exc}")
 
@@ -79,12 +148,17 @@ def prices(symbol: str) -> pd.DataFrame:
 def resolve(symbol: str, exchange: str | None) -> str:
     """Yahoo symbol for what was typed. A plain symbol we don't list is tried on NSE, then in the US."""
     try:
-        if exchange or "." in symbol or symbol.startswith("^") or symbol.upper() in US_SYMBOLS:
-            return to_yahoo(symbol, exchange or "US")
-        nse, us = to_yahoo(symbol, "NSE"), to_yahoo(symbol, "US")
+        typed = symbol.strip()
+        if exchange or "." in typed or typed.startswith("^") or typed.upper() in US_SYMBOLS:
+            return to_yahoo(typed, (exchange or "US").upper())
+        candidates = [to_yahoo(typed, "NSE")]
     except ValueError as exc:
         raise HTTPException(400, str(exc))
-    for sym in (nse, us):
+    try:
+        candidates.append(to_yahoo(typed, "US"))
+    except ValueError:
+        pass  # possible on NSE only, such as M&M
+    for sym in candidates:
         try:
             prices(sym)
             return sym
@@ -100,13 +174,21 @@ def unit_of(sym: str) -> str:
     return "POINTS" if sym.startswith("^") else currency_of(sym)
 
 
+def name_of(sym: str) -> str:
+    """Company name from our lists, else the one Yahoo gives."""
+    listed = sym[:-3] + ".NS" if sym.endswith(".BO") else sym  # same company on both exchanges
+    return STOCK_NAMES.get(listed) or INDEX_NAMES.get(sym) or prices(sym).attrs.get("name") or sym
+
+
 INDEX_NAMES = {sym: name for name, sym in INDICES.items()}
+STOCK_NAMES = {s.symbol: s.name for s in default_universe()}
 US_SYMBOLS = {s.symbol for s in default_universe() if s.market == "US"}
 
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "models": {m: fc.models_available(m) for m in fc.MARKETS}}
+    return {"status": "ok", "models": {m: fc.models_available(m) for m in fc.MARKETS},
+            "past_predictions": {m: fc.past_available(m) for m in fc.MARKETS}, "news": news_store.status()}
 
 
 @app.get("/api/universe")
@@ -115,7 +197,7 @@ def universe():
 
 
 @app.get("/api/search")
-def search(q: str = Query(..., min_length=1), limit: int = 10):
+def search(q: str = Query(..., min_length=1), limit: int = Query(10, ge=1, le=50)):
     ql = q.strip().lower()
     hits = [s for s in default_universe() if ql in s.symbol.lower() or ql in s.name.lower()]
     hits.sort(key=lambda s: (not s.symbol.lower().startswith(ql), not s.name.lower().startswith(ql), s.name))
@@ -124,19 +206,24 @@ def search(q: str = Query(..., min_length=1), limit: int = 10):
 
 @app.get("/api/indices")
 def indices():
-    out = []
-    for name, sym in INDICES.items():
-        try:
-            df = prices(sym)
-        except HTTPException:
-            continue
-        st = ind.summary_stats(df)
-        tail = df["Close"].tail(60)
-        out.append({"name": name, "symbol": sym, "market": market_of(sym), "last": st["last_close"],
-                    "as_of": str(df.index[-1].date()),
-                    "change_1d": _clean(st["change_1d"]), "change_1y": _clean(st["change_1y"]),
-                    "spark": _series(tail, 2)})
+    with ThreadPoolExecutor(len(INDICES)) as pool:
+        out = [x for x in pool.map(_index_card, INDICES.items()) if x]
+    if not out:
+        raise HTTPException(503, "Index prices could not be downloaded right now. Try again in a few minutes.")
     return out
+
+
+def _index_card(item: tuple[str, str]) -> dict | None:
+    name, sym = item
+    try:
+        df = prices(sym)
+    except HTTPException:
+        return None
+    st = ind.summary_stats(df)
+    return {"name": name, "symbol": sym, "market": market_of(sym), "last": st["last_close"],
+            "as_of": str(df.index[-1].date()),
+            "change_1d": _clean(st["change_1d"]), "change_1y": _clean(st["change_1y"]),
+            "spark": _series(df["Close"].tail(60), 2)}
 
 
 @app.get("/api/stocks/{symbol}/summary")
@@ -144,8 +231,7 @@ def summary(symbol: str, exchange: str | None = None):
     sym = resolve(symbol, exchange)
     df = prices(sym)
     st = {k: _clean(v) for k, v in ind.summary_stats(df).items()}
-    name = next((s.name for s in default_universe() if s.symbol == sym), INDEX_NAMES.get(sym, sym))
-    return {"symbol": sym, "name": name, "market": market_of(sym), "currency": unit_of(sym),
+    return {"symbol": sym, "name": name_of(sym), "market": market_of(sym), "currency": unit_of(sym),
             "as_of": str(df.index[-1].date()), "first_date": str(df.index[0].date()),
             "note": df.attrs.get("source_note"), **st}
 
@@ -179,38 +265,79 @@ def stock_forecast(symbol: str, exchange: str | None = None):
     market = market_of(sym)
     if not fc.models_available(market):
         raise HTTPException(503, f"No trained models for market {market}. Run scripts/train.py --market {market}.")
+    return _run_model(sym, "forecast", lambda: _cached_forecast(sym, _as_of(sym), _trained_at(market)))
+
+
+@app.get("/api/stocks/{symbol}/past")
+def stock_past(symbol: str, days: int = 1, exchange: str | None = None):
+    """Last year's predictions next to the real prices, from models that never saw that year."""
+    if days not in HORIZON_BY_DAYS:
+        raise HTTPException(400, f"days must be one of {list(HORIZON_BY_DAYS)}")
+    sym = resolve(symbol, exchange)
+    market = market_of(sym)
+    if not fc.past_available(market):
+        raise HTTPException(503, f"Past predictions need newly trained models. Run scripts/train.py --market {market}.")
+    return _run_model(sym, "show past predictions for",
+                      lambda: _cached_past(sym, HORIZON_BY_DAYS[days], _as_of(sym), _trained_at(market)))
+
+
+def _run_model(sym: str, task: str, fn):
     try:
-        return _cached_forecast(sym)
-    except ValueError as exc:
-        raise HTTPException(422, f"Not enough history to forecast {sym}: {exc}")
+        return fn()
+    except ValueError as exc:  # includes a missing index, which is not the visitor's mistake
+        raise HTTPException(422, f"Cannot {task} {sym}: {exc}")
+    except data_mod.DataUnavailableError as exc:
+        raise HTTPException(503, str(exc))
+
+
+# The last price day and the training time are part of the cache key, so new prices or
+# new models are used straight away.
+def _as_of(sym: str) -> str:
+    return str(prices(sym).index[-1].date())
+
+
+def _trained_at(market: str) -> str:
+    return fc.load_market(market)[0]["trained_at"]
 
 
 @ttl_cache(1800)
-def _cached_forecast(sym: str):
+def _cached_forecast(sym: str, as_of: str, trained_at: str):
     return fc.forecast(sym, prices(sym))
+
+
+@ttl_cache(1800)
+def _cached_past(sym: str, horizon: str, as_of: str, trained_at: str):
+    return fc.past_predictions(sym, horizon, prices(sym))
 
 
 @app.get("/api/stocks/{symbol}/news")
 def stock_news(symbol: str, exchange: str | None = None):
     sym = resolve(symbol, exchange)
-    name = next((s.name for s in default_universe() if s.symbol == sym), None)
     try:
-        heads = _cached_news(sym, name)
+        return _cached_news(sym)
+    except HTTPException:
+        raise
     except Exception as exc:
         raise HTTPException(502, f"Could not fetch news: {exc}")
-    return heads
 
 
 @ttl_cache(1800)
-def _cached_news(sym: str, name: str | None):
+def _cached_news(sym: str):
     from stockpred import sentiment
 
-    df = sentiment.fetch_headlines(sym, name).head(25)
+    name = name_of(sym)
+    found = sentiment.fetch_headlines(sym, None if name == sym else name)
+    try:
+        news_store.save(sym, found)
+    except Exception as exc:  # a full or locked disk must not hide the news
+        print(f"Could not save news for {sym}: {exc}")
+    df = found.head(50)
     scores = sentiment.score_headlines(df["title"].tolist(), method=os.environ.get("SENTIMENT", "auto"))
     items = [{"title": r.title, "source": r.source, "link": r.link,
               "published": None if pd.isna(r.published) else r.published.isoformat(),
-              "score": round(float(sc), 3)} for r, sc in zip(df.itertuples(), scores)]
-    return {"symbol": sym, "summary": sentiment.summarize(df, scores), "headlines": items}
+              "score": round(float(sc), 3)} for r, sc in zip(df.head(25).itertuples(), scores)]
+    return {"symbol": sym, "summary": sentiment.summarize(df, scores),
+            "alert": sentiment.news_alert(df, scores), "headlines": items}
 
 
 @app.get("/api/report")

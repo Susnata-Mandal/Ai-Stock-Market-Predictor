@@ -9,6 +9,8 @@ a market's model can forecast any stock from that market, listed or not.
 from __future__ import annotations
 
 import json
+import os
+import threading
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
@@ -23,34 +25,80 @@ from .models import LightGBMModel
 from .sessions import next_sessions
 from .tickers import market_of, nifty50, sp500
 
+# Trading days kept out of the "past predictions" models, about one year.
+PAST_DAYS = 252
+# Below this share of the stock list, training stops instead of replacing good models.
+MIN_LOADED = 0.8
+
 MARKETS = {
     "IN": {"universe": nifty50, "index": "^NSEI", "vix": "^INDIAVIX"},
     "US": {"universe": sp500, "index": "^GSPC", "vix": "^VIX"},
 }
 
 
+def _meta_path(market: str):
+    return MODELS_DIR / f"meta_{market}.json"
+
+
 def _path(market: str, h: int):
     return MODELS_DIR / f"lightgbm_{market}_h{h}.joblib"
+
+
+def _past_path(market: str, h: int):
+    return MODELS_DIR / f"past_{market}_h{h}.joblib"
+
+
+def _save(obj, path) -> None:
+    """Replace the file in one step, so the running API never loads half a model."""
+    tmp = path.with_suffix(".tmp")
+    joblib.dump(obj, tmp)
+    os.replace(tmp, path)
+
+
+def past_split(dates: pd.DatetimeIndex, h: int, test_days: int = PAST_DAYS) -> tuple[pd.Timestamp, pd.Timestamp]:
+    """(last training day, first tested day) for the past-predictions model.
+
+    A training target looks ``h`` days ahead, so ``h`` days are left out in between.
+    """
+    days = pd.DatetimeIndex(sorted(dates.unique()))
+    start = len(days) - test_days - h
+    if start - h - 1 < 252:
+        raise ValueError("not enough history to keep a year aside for past predictions")
+    return days[start - h - 1], days[start]
 
 
 def train_market(market: str, limit: int | None = None, horizons: dict[str, int] = HORIZONS) -> dict:
     cfg = MARKETS[market]
     symbols = [s.symbol for s in cfg["universe"]()][:limit]
     prices = load_many(symbols)
+    if len(prices) < MIN_LOADED * len(symbols):
+        raise RuntimeError(f"Only {len(prices)} of {len(symbols)} stocks could be downloaded, so the old models "
+                           "were kept. Try again later.")
     data = build_dataset(prices, load_prices(cfg["index"]), load_prices(cfg["vix"]),
                          {f"h{h}": h for h in horizons.values()})
     feats = feature_columns(data)
     MODELS_DIR.mkdir(parents=True, exist_ok=True)
-    meta = {"market": market, "n_stocks": len(prices), "features": feats,
+    meta = {"market": market, "n_stocks": len(prices), "symbols": list(prices),
+            "features": feats,
             "trained_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-            "data_until": str(data.index.get_level_values("Date").max().date()), "horizons": {}}
+            "data_until": str(data.index.get_level_values("Date").max().date()), "horizons": {}, "past": {}}
+    dates = data.index.get_level_values("Date")
     for label, h in horizons.items():
         train = data.dropna(subset=[f"y_{h}"])
         model = LightGBMModel().fit(train[feats], train[f"y_{h}"])
-        joblib.dump(model, _path(market, h))
+        _save(model, _path(market, h))
         meta["horizons"][label] = h
         print(f"{market} {label}: trained on {len(train):,} rows")
-    (MODELS_DIR / f"meta_{market}.json").write_text(json.dumps(meta, indent=2))
+        # A second model that never sees the last year, to compare its predictions with real prices.
+        train_end, first_day = past_split(dates, h)
+        old = data[dates <= train_end].dropna(subset=[f"y_{h}"])
+        _save(LightGBMModel().fit(old[feats], old[f"y_{h}"]), _past_path(market, h))
+        meta["past"][label] = {"trained_until": str(train_end.date()), "from": str(first_day.date()),
+                               "up_rate": float((old[f"y_{h}"] > 0).mean())}
+        print(f"{market} {label}: past-predictions model trained on data until {train_end.date()}")
+    tmp = MODELS_DIR / f"meta_{market}.tmp"
+    tmp.write_text(json.dumps(meta, indent=2))
+    os.replace(tmp, _meta_path(market))
     return meta
 
 
@@ -69,26 +117,105 @@ class Forecast:
 
 
 _cache: dict = {}
+_lock = threading.Lock()
+
+
+def _load(kind: str, market: str):
+    """Models from disk, kept in memory until train.py writes new ones."""
+    with _lock:
+        stamp = _meta_path(market).stat().st_mtime_ns
+        hit = _cache.get((kind, market))
+        if hit is None or hit[0] != stamp:
+            meta = json.loads(_meta_path(market).read_text())
+            path = _path if kind == "live" else _past_path
+            models = {label: joblib.load(path(market, h)) for label, h in meta["horizons"].items()}
+            for m in models.values():
+                # Requests are small. One thread each keeps them quick when the computer is busy.
+                for part in (m.reg, m.clf, *m.qs):
+                    part.set_params(n_jobs=1)
+            hit = (stamp, meta, models)
+            _cache[(kind, market)] = hit
+        return hit[1], hit[2]
 
 
 def load_market(market: str):
-    if market not in _cache:
-        meta = json.loads((MODELS_DIR / f"meta_{market}.json").read_text())
-        models = {label: joblib.load(_path(market, h)) for label, h in meta["horizons"].items()}
-        _cache[market] = (meta, models)
-    return _cache[market]
+    return _load("live", market)
+
+
+def load_past(market: str):
+    return _load("past", market)
 
 
 def models_available(market: str) -> bool:
-    return (MODELS_DIR / f"meta_{market}.json").exists()
+    return _meta_path(market).exists()
+
+
+def past_available(market: str) -> bool:
+    return models_available(market) and bool(json.loads(_meta_path(market).read_text()).get("past"))
+
+
+def tracked_symbols() -> list[str]:
+    """Stocks the models were trained on: the ones worth collecting news for."""
+    out: list[str] = []
+    for market, cfg in MARKETS.items():
+        if models_available(market):
+            meta = json.loads(_meta_path(market).read_text())
+            out += meta.get("symbols") or [s.symbol for s in cfg["universe"]()][:meta["n_stocks"]]
+    return out
 
 
 def latest_features(symbol: str, prices: pd.DataFrame | None = None) -> tuple[pd.DataFrame, pd.DataFrame]:
-    market = market_of(symbol)
-    cfg = MARKETS[market]
-    df = prices if prices is not None else load_prices(symbol)
-    data = build_dataset({symbol: df}, load_prices(cfg["index"]), load_prices(cfg["vix"]), {}, min_history=252)
+    data, df = _features(symbol, prices)
     return data.iloc[[-1]], df
+
+
+def _features(symbol: str, prices: pd.DataFrame | None) -> tuple[pd.DataFrame, pd.DataFrame]:
+    cfg = MARKETS[market_of(symbol)]
+    df = prices if prices is not None else load_prices(symbol)
+    data = build_dataset({symbol: df}, load_prices(cfg["index"]), load_prices(cfg["vix"]), {},
+                         min_history=252, fill_market=True)
+    return data, df
+
+
+def past_predictions(symbol: str, horizon: str = "1 day", prices: pd.DataFrame | None = None) -> dict:
+    """What the model would have predicted over the last year, next to what happened.
+
+    Uses the models that were trained without that year, so every date is new to them.
+    Prices are the ones shown on the graph (adjusted for splits, not for dividends).
+    """
+    meta, models = load_past(market_of(symbol))
+    h, info = meta["horizons"][horizon], meta["past"][horizon]
+    data, df = _features(symbol, prices)
+    data = data.droplevel("symbol")
+    close = df["Close"]
+    t = pd.DataFrame({"made_on": close.index, "start": close, "date": close.index.to_series().shift(-h),
+                      "actual": close.shift(-h)}, index=close.index)
+    t = t.loc[t.index.isin(data.index) & (t.index >= pd.Timestamp(info["from"]))].dropna()
+    if t.empty:
+        raise ValueError("no finished predictions yet for this period")
+    p = models[horizon].predict(data.loc[t.index].reindex(columns=meta["features"]))
+    predicted, low, high = (t["start"] * np.exp(p[k]) for k in ("ret", "q10", "q90"))
+    went_up = t["actual"] > t["start"]
+    right = (p["p_up"] > 0.5) == went_up
+    inside = (t["actual"] >= low) & (t["actual"] <= high)
+    simple_up = info["up_rate"] > 0.5
+    return {
+        "symbol": symbol, "horizon": horizon, "days": h, "model": "LightGBM",
+        "trained_until": info["trained_until"], "from": str(t["made_on"].iloc[0].date()),
+        "made_on": [str(d.date()) for d in t["made_on"]], "dates": [str(d.date()) for d in t["date"]],
+        "actual": [float(v) for v in t["actual"]], "predicted": [float(v) for v in predicted],
+        "low": [float(v) for v in low], "high": [float(v) for v in high],
+        "inside_range": [bool(v) for v in inside], "direction_right": [bool(v) for v in right],
+        "summary": {
+            "n": len(t), "direction_right": float(right.mean()),
+            "simple_guess": "up" if simple_up else "down",
+            "simple_right": float((went_up == simple_up).mean()),
+            "inside_range": float(inside.mean()),
+            # Average distance from the real price, next to simply repeating the last price.
+            "average_miss": float((predicted / t["actual"] - 1).abs().mean()),
+            "no_change_miss": float((t["start"] / t["actual"] - 1).abs().mean()),
+        },
+    }
 
 
 def forecast(symbol: str, prices: pd.DataFrame | None = None) -> dict:
@@ -139,7 +266,7 @@ FEATURE_LABELS = {
 
 def explain(model: LightGBMModel, X: pd.DataFrame, top: int = 6) -> list[dict]:
     """Per-feature contributions (SHAP values from LightGBM) to the up-probability."""
-    contrib = model.clf.booster_.predict(X, pred_contrib=True)[0][:-1]
+    contrib = model.clf.booster_.predict(X, pred_contrib=True, num_threads=1)[0][:-1]
     s = pd.Series(contrib, index=X.columns)
     s = s.reindex(s.abs().sort_values(ascending=False).index)[:top]
     return [{"feature": f, "label": FEATURE_LABELS.get(f, f.replace("_", " ")),

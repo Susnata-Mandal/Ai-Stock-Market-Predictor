@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { api, type ForecastResponse, type Prices, type Summary } from "@/lib/api";
+import { api, type ForecastResponse, type News, type Prices, type Summary } from "@/lib/api";
 import { day, money, pct, tone } from "@/lib/format";
 import { predictedDays } from "@/lib/prediction";
 import ForecastPanel, { Drivers } from "./ForecastPanel";
 import NewsPanel from "./NewsPanel";
+import PastPredictions from "./PastPredictions";
 import PriceChart, { AVERAGES, BAND_COLOR } from "./PriceChart";
 import { PREDICTION } from "./predictionSeries";
 import Skeleton from "./Skeleton";
@@ -42,6 +43,8 @@ export default function StockView({ symbol }: { symbol: string }) {
   const [error, setError] = useState<string | null>(null);
   const [pError, setPError] = useState<string | null>(null);
   const [fError, setFError] = useState<string | null>(null);
+  const [news, setNews] = useState<News | null>(null);
+  const [nError, setNError] = useState<string | null>(null);
   const [period, setPeriod] = useState("6M");
   const [showPrediction, setShowPrediction] = useState(true);
   const [mas, setMas] = useState<string[]>([]);
@@ -55,6 +58,8 @@ export default function StockView({ symbol }: { symbol: string }) {
       .then((x) => current && setSummary(x)).catch((e) => current && setError(e.message));
     api<ForecastResponse>(`/api/stocks/${encodeURIComponent(symbol)}/forecast`)
       .then((x) => current && setForecast(x)).catch((e) => current && setFError(e.message));
+    api<News>(`/api/stocks/${encodeURIComponent(symbol)}/news`)
+      .then((x) => current && setNews(x)).catch((e) => current && setNError(e.message));
     return () => { current = false; };
   }, [symbol]);
 
@@ -112,6 +117,11 @@ export default function StockView({ symbol }: { symbol: string }) {
 
       <section>
         <SectionTitle title="AI prediction" about="Where the model expects the price to go next. These are estimates, not promises." />
+        {news?.alert && (
+          <div role="note" className="card mb-4 border-amber-400/40 text-sm text-amber-100">
+            <b className="text-amber-200">Check the news first.</b> {news.alert.message}
+          </div>
+        )}
         {forecast ? <ForecastPanel f={forecast} currency={c} /> : fError ? (
           <div className="card text-sm text-slate-300">No prediction for this one: {fError}</div>
         ) : <Skeleton className="h-72" />}
@@ -154,6 +164,11 @@ export default function StockView({ symbol }: { symbol: string }) {
         </div>
       </section>
 
+      <section>
+        <SectionTitle title="Past predictions" about="What the model would have predicted over the last year, next to what really happened." />
+        <PastPredictions symbol={symbol} currency={c} />
+      </section>
+
       {forecast && <Drivers f={forecast} />}
 
       <section>
@@ -171,7 +186,7 @@ export default function StockView({ symbol }: { symbol: string }) {
 
       <section>
         <SectionTitle title="News" about="Recent headlines, and whether they sound positive or negative." />
-        <NewsPanel symbol={summary.symbol} />
+        <NewsPanel news={news} error={nError} />
       </section>
     </div>
   );

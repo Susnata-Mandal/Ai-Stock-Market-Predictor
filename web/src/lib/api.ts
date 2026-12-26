@@ -44,9 +44,21 @@ export type ForecastResponse = {
   drivers: { feature: string; label: string; value: number | null; effect: number }[];
 };
 
+/** Last year's predictions next to what really happened. The lists all have one entry per prediction. */
+export type Past = {
+  symbol: string; horizon: string; days: number; from: string; trained_until: string;
+  made_on: string[]; dates: string[]; actual: number[]; predicted: number[]; low: number[]; high: number[];
+  inside_range: boolean[]; direction_right: boolean[];
+  summary: {
+    n: number; direction_right: number; simple_guess: "up" | "down"; simple_right: number;
+    inside_range: number; average_miss: number; no_change_miss: number;
+  };
+};
+
 export type News = {
   symbol: string;
   summary: { score: number; label: string; n: number; positive?: number; negative?: number };
+  alert: { direction: "positive" | "negative"; message: string } | null;
   headlines: { title: string; source: string; link: string; published: string | null; score: number }[];
 };
 
