@@ -18,8 +18,9 @@ import joblib
 import numpy as np
 import pandas as pd
 
+from . import overnight
 from .config import HORIZONS, MODELS_DIR
-from .data import load_many, load_prices
+from .data import DataUnavailableError, NoDataError, load_many, load_prices
 from .features import build_dataset, feature_columns
 from .models import LightGBMModel
 from .sessions import next_sessions
@@ -27,6 +28,9 @@ from .tickers import market_of, nifty50, sp500
 
 # Trading days kept out of the "past predictions" models, about one year.
 PAST_DAYS = 252
+# A predicted change smaller than this is called "no clear prediction", not up or down.
+# 0.1% is what one trade costs in our tests (evaluation.COST_PER_TRADE).
+CLEAR_MOVE = 0.001
 # Below this share of the stock list, training stops instead of replacing good models.
 MIN_LOADED = 0.8
 
@@ -42,6 +46,15 @@ def _meta_path(market: str):
 
 def _path(market: str, h: int):
     return MODELS_DIR / f"lightgbm_{market}_h{h}.joblib"
+
+
+def _morning_path(market: str, h: int):
+    """The model that also reads the overnight signals."""
+    return MODELS_DIR / f"morning_{market}_h{h}.joblib"
+
+
+def _foreign(market: str) -> dict[str, pd.DataFrame]:
+    return {s: load_prices(s) for s in overnight.SOURCES[market]}
 
 
 def _past_path(market: str, h: int):
@@ -74,12 +87,13 @@ def train_market(market: str, limit: int | None = None, horizons: dict[str, int]
     if len(prices) < MIN_LOADED * len(symbols):
         raise RuntimeError(f"Only {len(prices)} of {len(symbols)} stocks could be downloaded, so the old models "
                            "were kept. Try again later.")
-    data = build_dataset(prices, load_prices(cfg["index"]), load_prices(cfg["vix"]),
-                         {f"h{h}": h for h in horizons.values()})
-    feats = feature_columns(data)
+    index = load_prices(cfg["index"])
+    data = build_dataset(prices, index, load_prices(cfg["vix"]), {f"h{h}": h for h in horizons.values()},
+                         night=overnight.features(index.index, market, _foreign(market)))
+    feats, morning_feats = feature_columns(data), feature_columns(data, night=True)
     MODELS_DIR.mkdir(parents=True, exist_ok=True)
     meta = {"market": market, "n_stocks": len(prices), "symbols": list(prices),
-            "features": feats,
+            "features": feats, "morning_features": morning_feats, "morning": [],
             "trained_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "data_until": str(data.index.get_level_values("Date").max().date()), "horizons": {}, "past": {}}
     dates = data.index.get_level_values("Date")
@@ -89,11 +103,17 @@ def train_market(market: str, limit: int | None = None, horizons: dict[str, int]
         _save(model, _path(market, h))
         meta["horizons"][label] = h
         print(f"{market} {label}: trained on {len(train):,} rows")
+        inputs = feats
+        if h in overnight.HORIZONS[market]:
+            _save(LightGBMModel().fit(train[morning_feats], train[f"y_{h}"]), _morning_path(market, h))
+            meta["morning"].append(label)
+            inputs = morning_feats
         # A second model that never sees the last year, to compare its predictions with real prices.
         train_end, first_day = past_split(dates, h)
         old = data[dates <= train_end].dropna(subset=[f"y_{h}"])
-        _save(LightGBMModel().fit(old[feats], old[f"y_{h}"]), _past_path(market, h))
+        _save(LightGBMModel().fit(old[inputs], old[f"y_{h}"]), _past_path(market, h))
         meta["past"][label] = {"trained_until": str(train_end.date()), "from": str(first_day.date()),
+                               "morning": inputs is morning_feats,
                                "up_rate": float((old[f"y_{h}"] > 0).mean())}
         print(f"{market} {label}: past-predictions model trained on data until {train_end.date()}")
     tmp = MODELS_DIR / f"meta_{market}.tmp"
@@ -114,6 +134,7 @@ class Forecast:
     expected_price: float
     low_price: float
     high_price: float
+    includes_overnight: bool
 
 
 _cache: dict = {}
@@ -127,8 +148,9 @@ def _load(kind: str, market: str):
         hit = _cache.get((kind, market))
         if hit is None or hit[0] != stamp:
             meta = json.loads(_meta_path(market).read_text())
-            path = _path if kind == "live" else _past_path
-            models = {label: joblib.load(path(market, h)) for label, h in meta["horizons"].items()}
+            path = {"live": _path, "morning": _morning_path, "past": _past_path}[kind]
+            labels = meta.get("morning", []) if kind == "morning" else meta["horizons"]
+            models = {label: joblib.load(path(market, meta["horizons"][label])) for label in labels}
             for m in models.values():
                 # Requests are small. One thread each keeps them quick when the computer is busy.
                 for part in (m.reg, m.clf, *m.qs):
@@ -172,9 +194,26 @@ def latest_features(symbol: str, prices: pd.DataFrame | None = None) -> tuple[pd
 def _features(symbol: str, prices: pd.DataFrame | None) -> tuple[pd.DataFrame, pd.DataFrame]:
     cfg = MARKETS[market_of(symbol)]
     df = prices if prices is not None else load_prices(symbol)
-    data = build_dataset({symbol: df}, load_prices(cfg["index"]), load_prices(cfg["vix"]), {},
-                         min_history=252, fill_market=True)
+    index, market = load_prices(cfg["index"]), market_of(symbol)
+    try:
+        night = overnight.features(index.index.union(df.index), market, _foreign(market))
+    except (DataUnavailableError, NoDataError):
+        night = None  # the evening models work without these
+    data = build_dataset({symbol: df}, index, load_prices(cfg["vix"]), {},
+                         min_history=252, fill_market=True, night=night)
     return data, df
+
+
+def _overnight_known(market: str, last_date: pd.Timestamp) -> bool:
+    try:
+        return overnight.known(last_date, market, _foreign(market))
+    except (DataUnavailableError, NoDataError):
+        return False
+
+
+def is_clear(predicted: float, last: float) -> bool:
+    """Whether a predicted price is far enough from the last one to call it up or down."""
+    return abs(predicted / last - 1) >= CLEAR_MOVE
 
 
 def past_predictions(symbol: str, horizon: str = "1 day", prices: pd.DataFrame | None = None) -> dict:
@@ -186,6 +225,8 @@ def past_predictions(symbol: str, horizon: str = "1 day", prices: pd.DataFrame |
     meta, models = load_past(market_of(symbol))
     h, info = meta["horizons"][horizon], meta["past"][horizon]
     data, df = _features(symbol, prices)
+    if info.get("morning") and not set(meta["morning_features"]) <= set(data.columns):
+        raise DataUnavailableError("Foreign index prices could not be downloaded right now. Try again in a few minutes.")
     data = data.droplevel("symbol")
     close = df["Close"]
     t = pd.DataFrame({"made_on": close.index, "start": close, "date": close.index.to_series().shift(-h),
@@ -193,12 +234,14 @@ def past_predictions(symbol: str, horizon: str = "1 day", prices: pd.DataFrame |
     t = t.loc[t.index.isin(data.index) & (t.index >= pd.Timestamp(info["from"]))].dropna()
     if t.empty:
         raise ValueError("no finished predictions yet for this period")
-    p = models[horizon].predict(data.loc[t.index].reindex(columns=meta["features"]))
+    columns = meta["morning_features"] if info.get("morning") else meta["features"]
+    p = models[horizon].predict(data.loc[t.index].reindex(columns=columns))
     predicted, low, high = (t["start"] * np.exp(p[k]) for k in ("ret", "q10", "q90"))
     went_up = t["actual"] > t["start"]
     # Right means the predicted price and the real price moved the same way, as on the graph.
     right = (predicted > t["start"]) == went_up
     inside = (t["actual"] >= low) & (t["actual"] <= high)
+    clear = (predicted / t["start"] - 1).abs() >= CLEAR_MOVE
     simple_up = info["up_rate"] > 0.5
     return {
         "symbol": symbol, "horizon": horizon, "days": h, "model": "LightGBM",
@@ -208,11 +251,14 @@ def past_predictions(symbol: str, horizon: str = "1 day", prices: pd.DataFrame |
         "predicted_change": [float(v) for v in predicted / t["start"] - 1],
         "actual_change": [float(v) for v in t["actual"] / t["start"] - 1],
         "low": [float(v) for v in low], "high": [float(v) for v in high],
-        "inside_range": [bool(v) for v in inside], "direction_right": [bool(v) for v in right],
+        "inside_range": [bool(v) for v in inside], "direction_right": [bool(v) if c else None for v, c in zip(right, clear)],
+        "includes_overnight": bool(info.get("morning")), "clear_move": CLEAR_MOVE,
         "summary": {
-            "n": len(t), "direction_right": float(right.mean()),
+            # Up or down is only judged on days with a clear prediction, for the simple guess too.
+            "n": len(t), "n_clear": int(clear.sum()),
+            "direction_right": float(right[clear].mean()) if clear.any() else None,
             "simple_guess": "up" if simple_up else "down",
-            "simple_right": float((went_up == simple_up).mean()),
+            "simple_right": float((went_up == simple_up)[clear].mean()) if clear.any() else None,
             "inside_range": float(inside.mean()),
             # Average distance from the real price, next to simply repeating the last price.
             "average_miss": float((predicted / t["actual"] - 1).abs().mean()),
@@ -225,13 +271,19 @@ def forecast(symbol: str, prices: pd.DataFrame | None = None) -> dict:
     market = market_of(symbol)
     meta, models = load_market(market)
     row, df = latest_features(symbol, prices)
-    X = row.reindex(columns=meta["features"])
     last_date = row.index.get_level_values("Date")[0]
+    morning = {}
+    if meta.get("morning") and _overnight_known(market, last_date):
+        morning = _load("morning", market)[1]
     last_close = float(df["Close"].iloc[-1])
     out = []
     sessions = next_sessions(last_date, max(meta["horizons"].values()), market)
-    for label, model in models.items():
+    used = {}
+    for label in models:
         h = meta["horizons"][label]
+        model = morning.get(label, models[label])
+        X = row.reindex(columns=meta["morning_features"] if label in morning else meta["features"])
+        used[label] = (model, X)
         p = model.predict(X).iloc[0]
         target = sessions[h - 1].date()
         out.append(Forecast(
@@ -239,14 +291,18 @@ def forecast(symbol: str, prices: pd.DataFrame | None = None) -> dict:
             expected_return=float(np.expm1(p["ret"])), low_return=float(np.expm1(p["q10"])),
             high_return=float(np.expm1(p["q90"])), expected_price=last_close * float(np.exp(p["ret"])),
             low_price=last_close * float(np.exp(p["q10"])), high_price=last_close * float(np.exp(p["q90"])),
+            includes_overnight=label in morning,
         ).__dict__)
-    drivers = explain(models[next(iter(models))], X)
+    drivers = explain(*used[next(iter(used))])
     return {"symbol": symbol, "market": market, "as_of": str(last_date.date()), "last_close": last_close,
             "model": "LightGBM", "trained_on": f"{meta['n_stocks']} stocks, data until {meta['data_until']}",
             "future_dates": [str(d.date()) for d in sessions], "forecasts": out, "drivers": drivers}
 
 
 FEATURE_LABELS = {
+    "night_gspc": "US market overnight", "night_vix": "US fear index overnight",
+    "night_n225": "Japan's market before the US opens", "night_hsi": "Hong Kong's market before the US opens",
+    "night_nsei": "India's market before the US opens",
     "ret_1": "The last day's move", "ret_5": "Last week's move", "ret_21": "Last month's move",
     "ret_63": "Last 3 months' move", "ret_252": "Last year's move", "rsi_14": "RSI",
     "vol_21": "Recent volatility", "dist_sma_50": "Distance from 50-day average",

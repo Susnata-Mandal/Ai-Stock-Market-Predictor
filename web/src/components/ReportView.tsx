@@ -8,6 +8,7 @@ import Skeleton from "./Skeleton";
 
 const MODELS: Record<string, { name: string; about: string; color: string }> = {
   LightGBM: { name: "LightGBM", about: "Machine learning. Makes the predictions on this site.", color: "#38bdf8" },
+  "LightGBM evening": { name: "LightGBM, evening", about: "The same model right after the close, before overnight moves abroad are known.", color: "#0e7490" },
   GRU: { name: "GRU", about: "Deep learning (a neural network that reads 30 days at a time).", color: "#34d399" },
   LSTM: { name: "LSTM", about: "Deep learning (a neural network that reads 30 days at a time).", color: "#a78bfa" },
   "No-change baseline": { name: "Simple guess", about: "Always picks whichever was more common before, up or down.", color: "#94a3b8" },
@@ -98,6 +99,11 @@ export default function ReportView() {
       {entry && (
         <>
           <p className="text-lg text-slate-200"><b className="text-white">In short:</b> {verdict(entry)}</p>
+          {gru && deep && (
+            <p className="text-sm text-slate-400">
+              This comparison was run earlier, with the first LightGBM settings and without overnight signals for either model.
+            </p>
+          )}
 
           <section className="card">
             <h2 className="text-lg font-semibold">How often each model was right</h2>

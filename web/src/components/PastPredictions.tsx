@@ -65,7 +65,8 @@ function PastChart({ past, currency }: { past: Past; currency: string }) {
         </div>
       </div>
       <p className="mt-1 max-w-3xl text-sm text-slate-400">
-        Each yellow point was predicted {past.horizon} earlier. The model used here was trained only on data until {day(past.trained_until)}, so it had not seen any of these days.
+        Each yellow point was predicted from the closing price {past.horizon} earlier. The model used here was trained only on data until {day(past.trained_until)}, so it had not seen any of these days.
+        {past.includes_overnight && " It also used how foreign markets moved overnight, which is known in the morning before this market opens."}
       </p>
       <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-xs text-slate-300">
         <Key color={REAL}>Real price</Key>
@@ -104,7 +105,12 @@ export default function PastPredictions({ symbol, currency }: { symbol: string; 
       </div>
       {error ? <p className="text-sm text-slate-300">Past predictions are not available: {error}</p> : !past || !s ? <Skeleton className="h-96" /> : <>
         <ul className="num space-y-1 text-sm text-slate-300">
-          <li>Up or down was right <b className="text-white">{pct(s.direction_right, 0, false)}</b> of the time. Always guessing &ldquo;{s.simple_guess}&rdquo; was right {pct(s.simple_right, 0, false)}.</li>
+          <li>
+            {s.n_clear > 0
+              ? <>Up or down was right on <b className="text-white">{pct(s.direction_right, 0, false)}</b> of {s.n_clear} clear predictions. Always guessing &ldquo;{s.simple_guess}&rdquo; on the same days was right {pct(s.simple_right, 0, false)}.</>
+              : <>The model never expected a clear move, up or down.</>}
+            {s.n > s.n_clear && ` ${s.n - s.n_clear} of ${s.n} days are left out because the predicted change was under ${pct(past.clear_move, 1, false)}.`}
+          </li>
           <li>The real price stayed inside the likely range <b className="text-white">{pct(s.inside_range, 0, false)}</b> of the time. The aim is 80%.</li>
           <li>The predicted price missed by <b className="text-white">{pct(s.average_miss, 1, false)}</b> on average. Assuming no change at all missed by {pct(s.no_change_miss, 1, false)}.</li>
         </ul>

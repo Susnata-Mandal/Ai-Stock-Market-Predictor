@@ -54,7 +54,7 @@ export default function ForecastPanel({ f, currency }: { f: ForecastResponse; cu
             <div className="num text-xs text-slate-400">Chance of rising: <b className="text-slate-200">{pct(x.p_up, 0, false)}</b></div>
             {tests[x.days] && (
               <div className="num border-t border-white/10 pt-3 text-xs text-slate-400">
-                In past tests, up or down was right <b className="text-slate-200">{pct(tests[x.days].model, 0, false)}</b> of the time.
+                In past tests, up or down was right <b className="text-slate-200">{pct(x.includes_overnight ? tests[x.days].model : tests[x.days].evening ?? tests[x.days].model, 0, false)}</b> of the time.
                 A simple guess was right {pct(tests[x.days].simple, 0, false)}.
               </div>
             )}
@@ -67,6 +67,9 @@ export default function ForecastPanel({ f, currency }: { f: ForecastResponse; cu
           ? "the tests above were done on earlier years the model had not seen. 50% is a coin flip, so treat the direction as a weak hint and look at the likely range first."
           : "this market has not been tested on past years yet, so treat it as an experiment."}{" "}
         See the <Link href="/report" className="underline hover:text-white">model report</Link>. Model: {f.model}, trained on {f.trained_on}.
+        {f.forecasts.some((x) => x.includes_overnight)
+          ? " The next-day prediction includes how foreign markets moved since the last close."
+          : " The next-day prediction does not yet include how foreign markets move before the next opening. It is updated once that is known."}
       </p>
     </div>
   );

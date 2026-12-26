@@ -45,6 +45,12 @@ def test_saved_once_then_checked_without_changing_the_prediction(world):
     assert s["by_days"]["1"]["finished"] == 1 and s["by_days"]["5"]["direction_right"] is None
 
 
+def test_almost_no_change_is_neither_right_nor_wrong():
+    assert record._right(100.05, 100, 103) is None
+    assert record._right(100.2, 100, 103) is True
+    assert record._right(99.8, 100, 103) is False
+
+
 def test_nothing_is_saved_from_old_prices(world):
     """Otherwise a "forecast" could be made for a day that is already over."""
     now, folder, _ = world

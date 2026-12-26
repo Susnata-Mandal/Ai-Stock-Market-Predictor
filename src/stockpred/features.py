@@ -77,12 +77,13 @@ def build_dataset(
     horizons: dict[str, int],
     min_history: int = 252,
     fill_market: bool = False,
+    night: pd.DataFrame | None = None,
 ) -> pd.DataFrame:
     """Stack all stocks into one long table: (date, symbol) rows, features + targets.
 
     Market features are joined on date and stock-vs-market relative returns added.
     ``fill_market`` reuses the last known market values (up to 3 days old) when Yahoo
-    has the stock's newest day but not yet the index's.
+    has the stock's newest day but not yet the index's. ``night`` adds the overnight signals.
     """
     mkt = market_features(index_df, vix_df)
     parts = []
@@ -91,6 +92,8 @@ def build_dataset(
         for df in prices.values():
             days = days.union(df.index)
         mkt = mkt.reindex(days).ffill(limit=3)
+    if night is not None:
+        mkt = mkt.join(night, how="left")
     for sym, df in prices.items():
         if len(df) < min_history + 10:
             continue
@@ -107,5 +110,6 @@ def build_dataset(
     return data.replace([np.inf, -np.inf], np.nan)
 
 
-def feature_columns(data: pd.DataFrame) -> list[str]:
-    return [c for c in data.columns if not c.startswith("y_")]
+def feature_columns(data: pd.DataFrame, night: bool = False) -> list[str]:
+    """Model inputs; the overnight signals only when asked for."""
+    return [c for c in data.columns if not c.startswith("y_") and (night or not c.startswith("night_"))]

@@ -28,9 +28,11 @@ export function macdReading(macd: number | null, signal: number | null): Reading
 }
 
 export type Lean = "up" | "down" | "unclear";
-/** The chance of rising and the expected price come from separate models; call a direction only when they agree. */
+/** Same limit as CLEAR_MOVE in src/stockpred/forecast.py. */
+const CLEAR_MOVE = 0.001;
+/** The chance of rising and the expected price come from separate models; call a direction only when they agree and the move is not close to zero. */
 export const lean = (f: Forecast): Lean =>
-  f.p_up > 0.55 && f.expected_return > 0 ? "up" : f.p_up < 0.45 && f.expected_return < 0 ? "down" : "unclear";
+  f.p_up > 0.55 && f.expected_return >= CLEAR_MOVE ? "up" : f.p_up < 0.45 && f.expected_return <= -CLEAR_MOVE ? "down" : "unclear";
 
 export const HORIZON_NAMES: Record<string, string> = {
   "1 day": "Next trading day", "1 week": "In 1 week", "1 month": "In 1 month", "3 months": "In 3 months",
@@ -48,14 +50,14 @@ export function forecastSummary(forecasts: Forecast[]): string {
 }
 
 /** How often the direction was right in past tests, by days ahead: the live model against the simple guess. */
-export function pastTests(report: Report | null, market: string): Record<number, { model: number; simple: number }> {
-  const out: Record<number, { model: number; simple: number }> = {};
+export function pastTests(report: Report | null, market: string): Record<number, { model: number; evening?: number; simple: number }> {
+  const out: Record<number, { model: number; evening?: number; simple: number }> = {};
   const universe = market === "IN" ? "nifty50" : "sp500";
   for (const [tag, entry] of Object.entries(report ?? {})) {
     const m = tag.match(/^(\w+?)_h(\d+)_baselines-lightgbm$/);
     const accuracy = (name: string) => entry.summary.find((r) => r.model === name)?.direction_accuracy;
-    const model = accuracy("LightGBM"), simple = accuracy("No-change baseline");
-    if (m?.[1] === universe && typeof model === "number" && typeof simple === "number") out[Number(m[2])] = { model, simple };
+    const model = accuracy("LightGBM"), simple = accuracy("No-change baseline"), evening = accuracy("LightGBM evening");
+    if (m?.[1] === universe && typeof model === "number" && typeof simple === "number") out[Number(m[2])] = { model, simple, evening: typeof evening === "number" ? evening : undefined };
   }
   return out;
 }

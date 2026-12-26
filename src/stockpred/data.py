@@ -17,8 +17,7 @@ from pathlib import Path
 import pandas as pd
 
 from .config import CACHE_DIR, CACHE_MAX_AGE_HOURS, DEFAULT_START
-from .sessions import last_close_time, last_final_day, last_session
-from .tickers import market_of
+from .sessions import clock_of, last_close_time, last_final_day, last_session
 
 PRICE_COLUMNS = ["Open", "High", "Low", "Close", "Adj Close", "Volume"]
 
@@ -96,7 +95,7 @@ def download(symbol: str, start: str = DEFAULT_START, end: str | None = None) ->
     df = clean_prices(raw, symbol)
     # While the market is open Yahoo adds a half-finished row for today. Leave it out, so
     # every price is a real closing price, as in training.
-    df = df[df.index <= last_final_day(market_of(symbol))]
+    df = df[df.index <= last_final_day(clock_of(symbol))]
     if df.empty:
         raise NoDataError(f"No finished trading days for {symbol!r} yet")
     meta = ticker.history_metadata or {}
@@ -117,10 +116,10 @@ def load_prices(
     if cached is not None and not refresh:
         # Refresh when the file is old, or when the market has closed since it was saved.
         # Yahoo can be late with a new day; then look again after an hour.
-        late = cached.index[-1] < last_session(market_of(symbol))
+        late = cached.index[-1] < last_session(clock_of(symbol))
         age = time.time() - saved
         if age < (min(1.0, max_age_hours) if late else max_age_hours) * 3600 \
-                and saved >= last_close_time(market_of(symbol)):
+                and saved >= last_close_time(clock_of(symbol)):
             return cached
     try:
         df = _download_with_fallback(symbol, start)
