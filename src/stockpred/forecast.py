@@ -259,6 +259,8 @@ def past_predictions(symbol: str, horizon: str = "1 day", prices: pd.DataFrame |
             "direction_right": float(right[clear].mean()) if clear.any() else None,
             "simple_guess": "up" if simple_up else "down",
             "simple_right": float((went_up == simple_up)[clear].mean()) if clear.any() else None,
+            # Close to 1 means the model mostly repeats the long-run rise and says little about this share.
+            "predicted_up": float((predicted > t["start"]).mean()),
             "inside_range": float(inside.mean()),
             # Average distance from the real price, next to simply repeating the last price.
             "average_miss": float((predicted / t["actual"] - 1).abs().mean()),

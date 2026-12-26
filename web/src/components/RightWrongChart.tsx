@@ -54,6 +54,7 @@ export default function RightWrongChart({ past }: { past: Past }) {
       <p className="mt-1 max-w-3xl text-sm text-slate-400">
         How far the price was predicted to move in {past.horizon}, and how far it really moved. Bars above the line are rises, bars below are falls.
         When the predicted change is under {pct(past.clear_move, 1, false)}, the model is not really saying up or down, so that day is not counted as right or wrong.
+        A few weeks can look very good or very bad by chance, so judge the model by the full-year numbers above.
       </p>
       <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-xs text-slate-300">
         <span className="flex items-center gap-1.5"><i className="inline-block h-2.5 w-2.5 rounded-[2px]" style={{ background: PREDICTION }} />Predicted change</span>

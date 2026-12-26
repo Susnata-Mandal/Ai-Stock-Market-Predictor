@@ -89,7 +89,7 @@ prices. The other never sees the last year, and only that one is used for past p
 
 **Forecast record.** While the API runs, it saves the day's forecasts for the Nifty 50, AAPL, NVDA,
 MSFT and GOOGL to `data/forecast_record/predictions.csv`, with the time they were made. Rows are only
-added, never changed. When the real price is known, it goes into `results.csv` beside it. On days the
+added, never changed, also after retraining: `model_trained_at` says which model made each one. When the real price is known, it goes into `results.csv` beside it. On days the
 site is not open, run `python scripts/save_forecasts.py`. Commit and push the folder the same day, so
 Git shows that the forecasts came before the results:
 

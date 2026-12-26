@@ -53,17 +53,17 @@ export type Past = {
   /** null when the predicted change was too small to call up or down. */
   direction_right: (boolean | null)[];
   summary: {
-    n: number; n_clear: number; direction_right: number | null; simple_guess: "up" | "down"; simple_right: number | null;
+    n: number; n_clear: number; direction_right: number | null; simple_guess: "up" | "down"; simple_right: number | null; predicted_up: number;
     inside_range: number; average_miss: number; no_change_miss: number;
   };
 };
 
 /** Forecasts saved before the result was known. The result fields are null until that day has passed. */
 export type SavedForecasts = {
-  symbol: string; days: number; recorded: boolean;
+  symbol: string; days: number; recorded: boolean; current_model: string | null;
   summary: { saved: number; finished: number; clear: number; direction_right: number | null; inside_range: number | null } | null;
   rows: {
-    as_of: string; made_at: string; target_date: string; last_close: number; predicted: number; low: number; high: number;
+    as_of: string; made_at: string; model_trained_at: string; target_date: string; last_close: number; predicted: number; low: number; high: number;
     result_date: string | null; actual: number | null; direction_right: boolean | null; inside_range: boolean | null;
   }[];
 };

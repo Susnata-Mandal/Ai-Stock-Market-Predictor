@@ -21,11 +21,13 @@ export default function SavedForecasts({ symbol, days, currency }: { symbol: str
   if (!saved || (!saved.recorded && !saved.rows.length)) return null;
   const s = saved.summary;
   const m = (v: number) => money(v, currency);
+  const older = saved.rows.some((r) => r.model_trained_at !== saved.current_model);
   return (
     <div className="border-t border-white/10 pt-5">
       <h3 className="text-base font-semibold text-white">Predictions saved in advance</h3>
       <p className="mt-1 max-w-3xl text-sm text-slate-400">
         Each one was saved with its date and time before the closing price was known, and is never changed. The real price is filled in afterwards.
+        {older && " Some were made by an earlier version of the model, so they can differ from the prediction at the top of this page. The Model column shows which."}
       </p>
       {s && s.finished > 0 && s.inside_range != null && (
         <p className="num mt-2 text-sm text-slate-300">
@@ -36,7 +38,7 @@ export default function SavedForecasts({ symbol, days, currency }: { symbol: str
         <div className="mt-3 overflow-x-auto">
           <table className="num w-full min-w-[640px] text-left text-sm">
             <thead className="text-xs text-slate-400">
-              <tr>{["Saved on", "For", "Price then", "Predicted", "Likely range", "Real price", "Up or down"].map((h) => <th key={h} className="py-2 pr-4 font-medium">{h}</th>)}</tr>
+              <tr>{["Saved on", "For", "Price then", "Predicted", "Likely range", "Real price", "Up or down", "Model"].map((h) => <th key={h} className="py-2 pr-4 font-medium">{h}</th>)}</tr>
             </thead>
             <tbody className="divide-y divide-white/5">
               {saved.rows.map((r) => (
@@ -50,6 +52,7 @@ export default function SavedForecasts({ symbol, days, currency }: { symbol: str
                   <td className={`py-2 pr-4 ${r.direction_right == null ? "text-slate-400" : r.direction_right ? "text-emerald-400" : "text-rose-400"}`}>
                     {r.actual == null ? "Waiting" : r.direction_right == null ? "No clear prediction" : r.direction_right ? "Right" : "Wrong"}
                   </td>
+                  <td className="py-2 pr-4 text-xs text-slate-400">{r.model_trained_at === saved.current_model ? "Current" : "Earlier"}, trained {madeAt(r.model_trained_at)}</td>
                 </tr>
               ))}
             </tbody>

@@ -305,6 +305,7 @@ def stock_record(symbol: str, days: int = 1, limit: int = Query(20, ge=1, le=300
     df = df[(df["symbol"] == sym) & (df["days"] == days)].sort_values("as_of", ascending=False)
     rows = df.head(limit).astype(object)
     return {"symbol": sym, "days": days, "recorded": sym in record.recorded_symbols(),
+            "current_model": _trained_at(market_of(sym)) if fc.models_available(market_of(sym)) else None,
             "summary": record.summary(rows=df)["by_days"].get(str(days)),
             "rows": rows.where(rows.notna(), None).to_dict("records")}
 

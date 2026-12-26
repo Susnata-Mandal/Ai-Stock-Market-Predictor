@@ -111,6 +111,9 @@ export default function PastPredictions({ symbol, currency }: { symbol: string; 
               : <>The model never expected a clear move, up or down.</>}
             {s.n > s.n_clear && ` ${s.n - s.n_clear} of ${s.n} days are left out because the predicted change was under ${pct(past.clear_move, 1, false)}.`}
           </li>
+          {s.predicted_up >= 0.9 && (
+            <li>The model said &ldquo;up&rdquo; on {pct(s.predicted_up, 0, false)} of all days. That is mostly the usual long-run rise of shares, not a signal about this one.</li>
+          )}
           <li>The real price stayed inside the likely range <b className="text-white">{pct(s.inside_range, 0, false)}</b> of the time. The aim is 80%.</li>
           <li>The predicted price missed by <b className="text-white">{pct(s.average_miss, 1, false)}</b> on average. Assuming no change at all missed by {pct(s.no_change_miss, 1, false)}.</li>
         </ul>

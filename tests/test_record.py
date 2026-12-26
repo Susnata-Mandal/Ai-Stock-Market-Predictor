@@ -84,3 +84,15 @@ def test_record_through_the_api(world, monkeypatch):
     assert len(j["rows"]) == 2 and j["rows"][0]["actual"] is None and j["rows"][1]["actual"] is not None
     assert pd.Timestamp(j["rows"][1]["made_at"]).tz is not None
     assert c.get("/api/record").json()["by_days"]["1"]["saved"] == 2
+
+
+def test_retraining_does_not_touch_saved_forecasts(world, monkeypatch):
+    now, folder, _ = world
+    record.update(["TCS.NS"], folder)
+    first = (folder / "predictions.csv").read_text()
+    monkeypatch.setattr(record.fc, "load_market", lambda m: ({"trained_at": "newer"}, {}))
+    assert record.update(["TCS.NS"], folder)["predictions_saved"] == 0
+    now["n"] += 1
+    record.update(["TCS.NS"], folder)
+    assert (folder / "predictions.csv").read_text().startswith(first)
+    assert record.predictions(folder)["model_trained_at"].tolist() == ["t", "t", "newer", "newer"]
