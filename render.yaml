@@ -1,0 +1,29 @@
+# Settings for the prediction server on Render (https://render.com/docs/blueprint-spec).
+services:
+  - type: web
+    name: ai-stock-predictor-api
+    runtime: python
+    plan: free
+    region: singapore
+    buildCommand: pip install -r requirements-api.txt
+    startCommand: uvicorn api.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    autoDeployTrigger: commit
+    buildFilter:
+      ignoredPaths:
+        - web/**
+        - app/**
+        - tests/**
+        - "*.md"
+    envVars:
+      # The API only gives out public data and has no logins, so any website may read it.
+      - key: ALLOWED_ORIGINS
+        value: "*"
+      # Files written on a free server are lost when it sleeps. The laptop keeps these records.
+      - key: SAVE_FORECASTS
+        value: "0"
+      - key: SAVE_NEWS
+        value: "0"
+      # Keeps memory use down. The free server has 512 MB.
+      - key: MALLOC_ARENA_MAX
+        value: "2"

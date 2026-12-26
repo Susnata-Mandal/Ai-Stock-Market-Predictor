@@ -153,7 +153,7 @@ export default function Home() {
 
       {error && (
         <div role="alert" className="card relative mx-4 max-w-xl sm:mx-6">
-          <b>The prices could not be loaded.</b> Check that the prediction server is running, then refresh this page. ({error})
+          <b>The prices could not be loaded.</b> {error} Refresh this page to try again.
         </div>
       )}
 
