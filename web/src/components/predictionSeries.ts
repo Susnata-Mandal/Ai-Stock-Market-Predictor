@@ -3,8 +3,7 @@ import {
   type CustomSeriesWhitespaceData, type ICustomSeriesPaneRenderer, type ICustomSeriesPaneView,
   type PaneRendererCustomData, type PriceToCoordinateConverter, type Time,
 } from "lightweight-charts";
-
-export const PREDICTION = "#facc15";
+import type { Palette } from "@/lib/theme";
 
 /** One future trading day: the expected price and the likely range. `mark` is set on the days the model predicts. */
 export type PredictionPoint = CustomData<Time> & { mid: number; low: number; high: number; mark?: boolean };
@@ -13,6 +12,8 @@ type Target = Parameters<ICustomSeriesPaneRenderer["draw"]>[0];
 
 /** Draws the prediction: shaded likely range, dotted expected price, and a "Prediction" label after the last real price. */
 export class PredictionSeries implements ICustomSeriesPaneView<Time, PredictionPoint, CustomSeriesOptions> {
+  constructor(private palette: Palette) {}
+
   private data: PaneRendererCustomData<Time, PredictionPoint> | null = null;
 
   renderer(): ICustomSeriesPaneRenderer {
@@ -20,6 +21,7 @@ export class PredictionSeries implements ICustomSeriesPaneView<Time, PredictionP
   }
 
   private draw(target: Target, priceToY: PriceToCoordinateConverter) {
+    const colours = this.palette;
     const bars = this.data?.bars ?? [];
     if (!bars.length) return;
     target.useMediaCoordinateSpace(({ context: ctx, mediaSize }) => {
@@ -29,24 +31,24 @@ export class PredictionSeries implements ICustomSeriesPaneView<Time, PredictionP
       }));
       const start = at[0].x;
 
-      ctx.fillStyle = "rgba(250, 204, 21, 0.04)";
+      ctx.fillStyle = colours.predictFaint;
       ctx.fillRect(start, 0, mediaSize.width - start, mediaSize.height);
 
       ctx.beginPath();
       at.forEach((p, i) => (i ? ctx.lineTo(p.x, p.high) : ctx.moveTo(p.x, p.high)));
       [...at].reverse().forEach((p) => ctx.lineTo(p.x, p.low));
       ctx.closePath();
-      ctx.fillStyle = "rgba(250, 204, 21, 0.20)";
+      ctx.fillStyle = colours.predictSoft;
       ctx.fill();
 
-      ctx.strokeStyle = "rgba(226, 232, 240, 0.45)";
+      ctx.strokeStyle = colours.muted;
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(start, 0);
       ctx.lineTo(start, mediaSize.height);
       ctx.stroke();
 
-      ctx.strokeStyle = PREDICTION;
+      ctx.strokeStyle = colours.predict;
       ctx.lineWidth = 2.5;
       ctx.setLineDash([3, 4]);
       ctx.beginPath();
@@ -54,14 +56,14 @@ export class PredictionSeries implements ICustomSeriesPaneView<Time, PredictionP
       ctx.stroke();
       ctx.setLineDash([]);
 
-      ctx.fillStyle = PREDICTION;
+      ctx.fillStyle = colours.predict;
       at.filter((p) => p.mark).forEach((p) => {
         ctx.beginPath();
         ctx.arc(p.x, p.mid, 3.5, 0, 2 * Math.PI);
         ctx.fill();
       });
 
-      ctx.font = "600 12px system-ui, sans-serif";
+      ctx.font = "600 13px " + getComputedStyle(document.body).fontFamily;
       ctx.textBaseline = "top";
       if (mediaSize.width - start > ctx.measureText("Prediction").width + 8) {
         ctx.textAlign = "left";
@@ -72,7 +74,7 @@ export class PredictionSeries implements ICustomSeriesPaneView<Time, PredictionP
         ctx.fillText("Prediction →", start - 8, 24);
       }
       ctx.textAlign = "right";
-      ctx.fillStyle = "#cbd5e1";
+      ctx.fillStyle = colours.muted;
       if (start > 90) ctx.fillText("Real prices", start - 8, 6);
     });
   }

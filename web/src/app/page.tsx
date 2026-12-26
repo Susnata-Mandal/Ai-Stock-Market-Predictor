@@ -1,5 +1,5 @@
-import MarketsHome from "@/components/MarketsHome";
+import Home from "@/components/home/Home";
 
 export default function Page() {
-  return <MarketsHome />;
+  return <Home />;
 }

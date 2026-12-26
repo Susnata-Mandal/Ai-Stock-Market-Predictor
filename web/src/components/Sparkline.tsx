@@ -5,9 +5,9 @@ export default function Sparkline({ data, label, height = 40 }: { data: (number 
   const w = 120;
   const pts = v.map((y, i) => `${(i / (v.length - 1)) * w},${height - ((y - min) / (max - min || 1)) * (height - 4) - 2}`);
   const up = v[v.length - 1] >= v[0];
-  const color = up ? "#34d399" : "#fb7185";
+  const color = up ? "var(--up)" : "var(--down)";
   return (
-    <svg role="img" aria-label={label} viewBox={`0 0 ${w} ${height}`} className="h-10 w-full" preserveAspectRatio="none">
+    <svg role="img" aria-label={label} viewBox={`0 0 ${w} ${height}`} className="w-full" style={{ height }} preserveAspectRatio="none">
       <defs>
         <linearGradient id={`g${up}`} x1="0" x2="0" y1="0" y2="1">
           <stop offset="0" stopColor={color} stopOpacity="0.35" />

@@ -7,12 +7,12 @@ import { pct } from "@/lib/format";
 import Skeleton from "./Skeleton";
 
 const MODELS: Record<string, { name: string; about: string; color: string }> = {
-  LightGBM: { name: "LightGBM", about: "Machine learning. Makes the predictions on this site.", color: "#38bdf8" },
-  "LightGBM evening": { name: "LightGBM, evening", about: "The same model right after the close, before overnight moves abroad are known.", color: "#0e7490" },
-  GRU: { name: "GRU", about: "Deep learning (a neural network that reads 30 days at a time).", color: "#34d399" },
-  LSTM: { name: "LSTM", about: "Deep learning (a neural network that reads 30 days at a time).", color: "#a78bfa" },
-  "No-change baseline": { name: "Simple guess", about: "Always picks whichever was more common before, up or down.", color: "#94a3b8" },
-  "Momentum rule": { name: "Follow the trend", about: "If it rose last month, guess it keeps rising.", color: "#f59e0b" },
+  LightGBM: { name: "LightGBM", about: "Machine learning. Makes the predictions on this site.", color: "#ffab1a" },
+  "LightGBM evening": { name: "LightGBM, evening", about: "The same model right after the close, before overnight moves abroad are known.", color: "#b06f1c" },
+  GRU: { name: "GRU", about: "Deep learning (a neural network that reads 30 days at a time).", color: "#2f9e9a" },
+  LSTM: { name: "LSTM", about: "Deep learning (a neural network that reads 30 days at a time).", color: "#9a7be0" },
+  "No-change baseline": { name: "Simple guess", about: "Always picks whichever was more common before, up or down.", color: "#8d7f99" },
+  "Momentum rule": { name: "Follow the trend", about: "If it rose last month, guess it keeps rising.", color: "#5b93ea" },
 };
 // Same up-or-down guesses as the simple guess, so showing it too would only add clutter.
 const HIDDEN = new Set(["Average-drift baseline"]);
@@ -28,10 +28,10 @@ function Choice({ label, options, value, onChange }: {
 }) {
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <span className="w-full text-sm text-slate-400 sm:w-32">{label}</span>
+      <span className="w-full text-sm text-muted sm:w-32">{label}</span>
       {options.map(([v, name]) => (
         <button key={v} onClick={() => onChange(v)} aria-pressed={v === value}
-          className={`rounded-lg px-3 py-1.5 text-sm ${v === value ? "bg-emerald-400 text-slate-950" : "bg-white/5 text-slate-300 hover:bg-white/10"}`}>
+          className={`rounded-lg px-3 py-1.5 text-sm ${v === value ? "bg-ink text-page" : "bg-raised/60 text-soft hover:bg-raised"}`}>
           {name}
         </button>
       ))}
@@ -45,20 +45,20 @@ const LEVEL_NAMES = { high: "High", medium: "Medium", low: "Low", all: "All pred
 function LevelTable({ title, about, rows }: { title: string; about: string; rows: LevelResult[] }) {
   return (
     <div>
-      <h3 className="font-medium text-white">{title}</h3>
-      <p className="mt-1 text-sm text-slate-400">{about}</p>
+      <h3 className="font-medium text-ink">{title}</h3>
+      <p className="mt-1 text-sm text-muted">{about}</p>
       <div className="overflow-x-auto">
         <table className="num mt-3 w-full min-w-[640px] text-sm">
-          <thead className="text-left text-xs text-slate-400">
+          <thead className="text-left text-xs text-muted">
             <tr><th className="py-2">Confidence</th><th>Model right</th><th>Simple guess right</th><th>Last 2 years: model</th><th>Last 2 years: simple guess</th><th>Share of predictions</th></tr>
           </thead>
-          <tbody className="divide-y divide-white/5">
+          <tbody className="divide-y divide-line">
             {rows.map((r) => (
               <tr key={r.level}>
                 <td className="py-2 font-medium">{LEVEL_NAMES[r.level]}</td>
-                <td><b className="text-white">{pct(r.right, 1, false)}</b></td>
+                <td><b className="text-ink">{pct(r.right, 1, false)}</b></td>
                 <td>{pct(r.simple_right, 1, false)}</td>
-                <td><b className="text-white">{pct(r.recent_right, 1, false)}</b></td>
+                <td><b className="text-ink">{pct(r.recent_right, 1, false)}</b></td>
                 <td>{pct(r.recent_simple_right, 1, false)}</td>
                 <td>{pct(r.share, 0, false)}</td>
               </tr>
@@ -96,7 +96,7 @@ export default function ReportView() {
     api<ConfidenceReport>("/api/report/confidence").then(setSure).catch(() => {});
   }, []);
 
-  if (error) return <div className="card text-rose-300">The report could not be loaded: {error}</div>;
+  if (error) return <div className="card text-down">The report could not be loaded: {error}</div>;
   if (!report) return <Skeleton className="h-96" />;
 
   const markets = MARKETS.filter(([m]) => Object.keys(report).some((t) => t.startsWith(`${m}_`)));
@@ -107,13 +107,13 @@ export default function ReportView() {
   const models = rows.map((r) => String(r.model));
   const years = entry?.by_year?.map((r) => Number(r.fold)) ?? [];
   const levels = sure[market === "nifty50" ? "IN" : "US"];
-  const info = (m: string) => MODELS[m] ?? { name: m, about: "", color: "#e2e8f0" };
+  const info = (m: string) => MODELS[m] ?? { name: m, about: "", color: "#8d7f99" };
 
   return (
-    <div className="space-y-8">
+    <div className="mx-auto w-full max-w-7xl space-y-8 px-4 py-10 sm:px-6">
       <div className="max-w-3xl space-y-3">
-        <h1 className="text-3xl font-semibold tracking-tight">Model report: how good are the predictions?</h1>
-        <p className="text-slate-400">
+        <h1 className="headline">Model report: how good are the predictions?</h1>
+        <p className="text-muted">
           We tested the models on past years they had not seen. For each year, a model learns only from the years before it,
           predicts that year, and is then checked against what really happened. 50% right is a coin flip.
         </p>
@@ -128,22 +128,22 @@ export default function ReportView() {
         )}
       </div>
 
-      {!entry && <div className="card text-slate-300">There is no test for this choice yet.</div>}
+      {!entry && <div className="card text-soft">There is no test for this choice yet.</div>}
 
       {entry && (
         <>
-          <p className="text-lg text-slate-200"><b className="text-white">In short:</b> {verdict(entry)}</p>
+          <p className="text-lg text-ink"><b className="text-ink">In short:</b> {verdict(entry)}</p>
           {gru && deep && (
-            <p className="text-sm text-slate-400">
+            <p className="text-sm text-muted">
               This comparison was run earlier, with the first LightGBM settings and without overnight signals for either model.
             </p>
           )}
 
           <section className="card">
             <h2 className="text-lg font-semibold">How often each model was right</h2>
-            <p className="mb-5 mt-1 text-sm text-slate-400">
+            <p className="mb-5 mt-1 text-sm text-muted">
               Share of predictions where the price moved the way the model said, up or down
-              {years.length > 0 && `, ${Math.min(...years)} to ${Math.max(...years)}`}. The white line marks a coin flip (50%).
+              {years.length > 0 && `, ${Math.min(...years)} to ${Math.max(...years)}`}. The vertical line marks a coin flip (50%).
             </p>
             <div className="space-y-4">
               {rows.map((r) => {
@@ -151,12 +151,12 @@ export default function ReportView() {
                 return (
                   <div key={String(r.model)}>
                     <div className="mb-1 flex justify-between gap-4 text-sm">
-                      <span><b className="text-white">{m.name}</b> <span className="text-slate-400">{m.about}</span></span>
+                      <span><b className="text-ink">{m.name}</b> <span className="text-muted">{m.about}</span></span>
                       <b className="num">{pct(v, 1, false)}</b>
                     </div>
-                    <div className="relative h-3 rounded-full bg-white/5">
+                    <div className="relative h-3 rounded-full bg-raised/60">
                       <div className="h-3 rounded-full" style={{ width: `${v * 100}%`, background: m.color }} />
-                      <i className="absolute -inset-y-1 left-1/2 w-0.5 bg-white" />
+                      <i className="absolute -inset-y-1 left-1/2 w-0.5 bg-ink" />
                     </div>
                   </div>
                 );
@@ -168,7 +168,7 @@ export default function ReportView() {
             <section className="card space-y-6">
               <div>
                 <h2 className="text-lg font-semibold">Is it right more often when it is surer?</h2>
-                <p className="mt-1 text-sm text-slate-400">
+                <p className="mt-1 text-sm text-muted">
                   Test years {levels.close[0].years.replace("-", " to ")}. The limits for high, medium and low come from the year before each test year.{" "}
                   {market === "nifty50"
                     ? "For Indian shares, surer predictions were right more often in the last two years as well, though less often than before. "
@@ -184,10 +184,10 @@ export default function ReportView() {
           {entry.by_year && (
             <section className="card">
               <h2 className="text-lg font-semibold">Was it right every year?</h2>
-              <p className="mt-1 text-sm text-slate-400">
-                Each group of bars is one test year. A bar above the white line beat a coin flip that year, and a bar below it did worse.
+              <p className="mt-1 text-sm text-muted">
+                Each group of bars is one test year. A bar above the middle line beat a coin flip that year, and a bar below it did worse.
               </p>
-              <div className="mb-4 mt-3 flex flex-wrap gap-x-5 gap-y-1 text-xs text-slate-300">
+              <div className="mb-4 mt-3 flex flex-wrap gap-x-5 gap-y-1 text-xs text-soft">
                 {models.map((m) => (
                   <span key={m} className="flex items-center gap-1.5"><i className="inline-block h-2.5 w-2.5 rounded-[2px]" style={{ background: info(m).color }} />{info(m).name}</span>
                 ))}
@@ -196,14 +196,14 @@ export default function ReportView() {
                 <ResponsiveContainer>
                   <BarChart margin={{ left: 4, right: 8, top: 8, bottom: 20 }}
                     data={entry.by_year.map((row) => Object.fromEntries(Object.entries(row).map(([k, v]) => [k, k === "fold" || v == null ? v : (v - 0.5) * 100])))}>
-                    <CartesianGrid stroke="rgba(255,255,255,0.05)" vertical={false} />
-                    <XAxis dataKey="fold" stroke="#94a3b8" fontSize={12} label={{ value: "Test year", position: "insideBottom", offset: -12, fill: "#94a3b8", fontSize: 12 }} />
-                    <YAxis stroke="#94a3b8" fontSize={12} width={64} tickFormatter={(v) => `${50 + v}%`}
-                      label={{ value: "Direction right", angle: -90, position: "insideLeft", offset: 4, fill: "#94a3b8", fontSize: 12, style: { textAnchor: "middle" } }} />
-                    <Tooltip cursor={{ fill: "rgba(255,255,255,0.04)" }}
-                      contentStyle={{ background: "#0b1324", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 12 }}
+                    <CartesianGrid stroke="var(--line)" strokeOpacity={0.6} vertical={false} />
+                    <XAxis dataKey="fold" stroke="var(--muted)" fontSize={12} label={{ value: "Test year", position: "insideBottom", offset: -12, fill: "var(--muted)", fontSize: 12 }} />
+                    <YAxis stroke="var(--muted)" fontSize={12} width={64} tickFormatter={(v) => `${50 + v}%`}
+                      label={{ value: "Direction right", angle: -90, position: "insideLeft", offset: 4, fill: "var(--muted)", fontSize: 12, style: { textAnchor: "middle" } }} />
+                    <Tooltip cursor={{ fill: "var(--raised)", opacity: 0.35 }}
+                      contentStyle={{ background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 12 }}
                       formatter={(v) => `${(50 + (v as number)).toFixed(1)}% right`} />
-                    <ReferenceLine y={0} stroke="#e2e8f0" />
+                    <ReferenceLine y={0} stroke="var(--ink)" />
                     {models.map((m) => <Bar key={m} dataKey={m} name={info(m).name} fill={info(m).color} radius={[3, 3, 0, 0]} />)}
                   </BarChart>
                 </ResponsiveContainer>
@@ -214,16 +214,16 @@ export default function ReportView() {
           {entry.backtest && (
             <section className="card overflow-x-auto">
               <h2 className="text-lg font-semibold">Would trading on it have made money?</h2>
-              <p className="mb-4 mt-1 max-w-3xl text-sm text-slate-400">
+              <p className="mb-4 mt-1 max-w-3xl text-sm text-muted">
                 Pretend trading: own each stock only on days the model says it is more likely to rise, paying 0.1% per trade.
                 Compared with buying every stock and holding on. Today&apos;s index members are used for all years, and they are
                 the companies that did well, so every return here looks better than it would have in real life.
               </p>
               <table className="num w-full min-w-[520px] text-sm">
-                <thead className="text-left text-xs text-slate-400">
+                <thead className="text-left text-xs text-muted">
                   <tr><th className="py-2">Strategy</th><th>Gain per year</th><th>Total gain</th><th>Worst fall</th><th>Sharpe ratio</th></tr>
                 </thead>
-                <tbody className="divide-y divide-white/5">
+                <tbody className="divide-y divide-line">
                   {[...entry.backtest].sort((a, b) => Number(b.cagr) - Number(a.cagr)).map((r) => (
                     <tr key={String(r.strategy)}>
                       <td className="py-2 font-medium">{r.strategy === "Buy and hold" ? "Buy everything and hold" : info(String(r.strategy)).name}</td>
@@ -235,17 +235,17 @@ export default function ReportView() {
                   ))}
                 </tbody>
               </table>
-              <p className="mt-3 text-xs text-slate-400">Sharpe ratio: gain compared with how bumpy the ride was. Higher is better, and above 1 is good.</p>
+              <p className="mt-3 text-xs text-muted">Sharpe ratio: gain compared with how bumpy the ride was. Higher is better, and above 1 is good.</p>
             </section>
           )}
 
           <details className="card overflow-x-auto">
             <summary className="cursor-pointer text-lg font-semibold">Detailed scores (for the college report)</summary>
             <table className="num mt-4 w-full min-w-[620px] text-sm">
-              <thead className="text-left text-xs text-slate-400">
+              <thead className="text-left text-xs text-muted">
                 <tr><th className="py-2">Model</th><th>AUC</th><th>Rank correlation</th><th>Forecast vs actual</th><th>Likely range held</th><th>Predictions tested</th></tr>
               </thead>
-              <tbody className="divide-y divide-white/5">
+              <tbody className="divide-y divide-line">
                 {rows.map((r) => (
                   <tr key={String(r.model)}>
                     <td className="py-2 font-medium">{info(String(r.model)).name}</td>
@@ -258,11 +258,11 @@ export default function ReportView() {
                 ))}
               </tbody>
             </table>
-            <ul className="mt-4 space-y-1 text-xs text-slate-400">
-              <li><b className="text-slate-300">AUC:</b> how well the chance of rising separates rises from falls. 0.5 means no skill, 1 is perfect.</li>
-              <li><b className="text-slate-300">Rank correlation:</b> whether it puts each day&apos;s winners above the losers. 0 means no skill.</li>
-              <li><b className="text-slate-300">Forecast vs actual:</b> how closely the predicted size of the move matched the real one. 0 means not at all, 1 is perfect.</li>
-              <li><b className="text-slate-300">Likely range held:</b> how often the real price landed inside the likely range. It should be close to 80%.</li>
+            <ul className="mt-4 space-y-1 text-xs text-muted">
+              <li><b className="text-soft">AUC:</b> how well the chance of rising separates rises from falls. 0.5 means no skill, 1 is perfect.</li>
+              <li><b className="text-soft">Rank correlation:</b> whether it puts each day&apos;s winners above the losers. 0 means no skill.</li>
+              <li><b className="text-soft">Forecast vs actual:</b> how closely the predicted size of the move matched the real one. 0 means not at all, 1 is perfect.</li>
+              <li><b className="text-soft">Likely range held:</b> how often the real price landed inside the likely range. It should be close to 80%.</li>
             </ul>
           </details>
         </>
