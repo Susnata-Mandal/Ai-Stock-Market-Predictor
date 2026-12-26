@@ -81,6 +81,8 @@ const STEP = 0.62; // distance between two trading days
 const HEIGHT = 13, BASE = 1.6; // the real prices fill this height above the floor
 const BODY = 0.44;
 const ROWS = 10;
+/** Nothing on the shelf shows below the floor. */
+const FLOOR = [new THREE.Plane(new THREE.Vector3(0, 1, 0), 0)];
 
 const ease = (x: number) => x * x * (3 - 2 * x);
 const clamp = (x: number, a = 0, b = 1) => Math.min(b, Math.max(a, x));
@@ -106,7 +108,6 @@ export class MarketScene {
   private sun = new THREE.DirectionalLight(0xffffff, 2);
   private glow = new THREE.PointLight(0xffb320, 0, 40, 1.6);
   private sky = new THREE.HemisphereLight(0xffffff, 0x888888, 0.6);
-  private floor: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
   private shade: THREE.Mesh<THREE.PlaneGeometry, THREE.ShadowMaterial>;
   private theme: Theme = "dark";
   private dayMix = 0;
@@ -156,6 +157,7 @@ export class MarketScene {
   constructor(private canvas: HTMLCanvasElement, private root: HTMLElement, theme: Theme) {
     this.r = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: "high-performance" });
     this.r.toneMapping = THREE.NeutralToneMapping;
+    this.r.localClippingEnabled = true;
     this.r.shadowMap.enabled = true;
     this.r.shadowMap.type = THREE.PCFShadowMap;
     this.dpr = Math.min(devicePixelRatio, 1.75);
@@ -175,11 +177,8 @@ export class MarketScene {
     const plane = new THREE.PlaneGeometry(700, 700).rotateX(-Math.PI / 2);
     this.shade = new THREE.Mesh(plane, new THREE.ShadowMaterial({ opacity: 0.3 }));
     this.shade.receiveShadow = true;
-    this.floor = new THREE.Mesh(plane, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.9, fog: false, toneMapped: false }));
-    this.floor.position.y = -0.02;
     this.shade.renderOrder = 2;
-    this.floor.renderOrder = 1;
-    this.scene.add(this.floor, this.shade, this.roadGroup, this.rackGroup);
+    this.scene.add(this.shade, this.roadGroup, this.rackGroup);
 
     this.coinMesh = this.makeCoins();
     this.scene.add(this.coinMesh);
@@ -234,8 +233,8 @@ export class MarketScene {
       mesh.frustumCulled = false;
       mesh.castShadow = true;
       this.roadGroup.add(mesh);
-      // The same bars upside down under a nearly solid floor look like a reflection, for almost no work.
-      const mirror = new THREE.InstancedMesh(mesh.geometry, mesh.material as THREE.Material, n);
+      // The same bars upside down and nearly see-through look like a reflection, for almost no work.
+      const mirror = new THREE.InstancedMesh(mesh.geometry, stretchy(new THREE.MeshStandardMaterial({ transparent: true, opacity: 0.12, depthWrite: false })), n);
       mirror.instanceMatrix = mesh.instanceMatrix;
       mirror.frustumCulled = false;
       mirror.scale.y = -1;
@@ -264,9 +263,9 @@ export class MarketScene {
       const was = old.get(data.symbol);
       if (was) { was.data = data; this.rackGroup.add(was.group); return was; }
       const group = new THREE.Group();
-      const b = new THREE.Mesh(box, new THREE.MeshStandardMaterial({ roughness: 0.42, metalness: 0.05 }));
+      const b = new THREE.Mesh(box, new THREE.MeshStandardMaterial({ roughness: 0.42, metalness: 0.05, clippingPlanes: FLOOR }));
       b.castShadow = b.receiveShadow = true;
-      const flat = () => new THREE.MeshBasicMaterial({ transparent: true, toneMapped: false, fog: false, side: THREE.FrontSide });
+      const flat = () => new THREE.MeshBasicMaterial({ transparent: true, clippingPlanes: FLOOR, toneMapped: false, fog: false, side: THREE.FrontSide });
       const s = new THREE.Mesh(spine, flat());
       s.position.z = 2.006;
       const c = new THREE.Mesh(cover, flat());
@@ -299,7 +298,6 @@ export class MarketScene {
     if (atOnce || document.startViewTransition !== undefined || this.calm.matches) this.dayMix = theme === "light" ? 1 : 0;
     const p = PALETTE[theme];
     (this.scene.fog as THREE.Fog).color.set(p.page);
-    this.floor.material.color.set(p.page);
     this.colourRoad();
     this.colourRack();
     this.slabs.forEach((s) => s.cover3 && this.drawCover(s));
@@ -396,8 +394,8 @@ export class MarketScene {
     }
   }
 
-  private font(px: number, weight = 650, stretch: CanvasFontStretch = "normal") {
-    return { font: `${weight} ${px}px ${getComputedStyle(document.body).fontFamily}`, stretch };
+  private font(px: number, weight = 650) {
+    return `${weight} ${px}px ${getComputedStyle(document.body).fontFamily}`;
   }
 
   private paint(mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>, w: number, h: number, draw: (c: CanvasRenderingContext2D) => void) {
@@ -427,17 +425,15 @@ export class MarketScene {
       s.box.material.color.copy(back);
       const light = back.getHSL({ h: 0, s: 0, l: 0 }, THREE.SRGBColorSpace).l;
       const lum = 0.2126 * back.r + 0.7152 * back.g + 0.0722 * back.b;
-      const ink = lum > 0.2 || (this.theme === "light" && light > 0.55) ? "#1e1329" : "#ffffff";
+      const ink = lum > 0.2 || (this.theme === "light" && light > 0.55) ? "#0a1f17" : "#ffffff";
       this.paint(s.spine, 144, 1040, (c) => {
         c.fillStyle = ink;
         c.translate(72, 0);
         c.rotate(Math.PI / 2);
         c.textBaseline = "middle";
-        const f = this.font(82, 750, "condensed");
-        c.font = f.font; c.fontStretch = f.stretch;
+        c.font = this.font(80, 750);
         c.fillText(s.data.ticker, 44, 6, 660);
-        const g = this.font(56, 600, "condensed");
-        c.font = g.font; c.fontStretch = g.stretch;
+        c.font = this.font(56, 600);
         c.textAlign = "right";
         c.fillText(s.data.changeText, 1000, 4);
       });
@@ -449,12 +445,12 @@ export class MarketScene {
     this.paint(s.cover, 936, 1320, (c) => {
       c.fillStyle = p.surface;
       c.fillRect(0, 0, 936, 1320);
-      const put = (text: string, x: number, y: number, size: number, colour: string, weight = 650, stretch: CanvasFontStretch = "normal") => {
-        const f = this.font(size, weight, stretch);
-        c.font = f.font; c.fontStretch = f.stretch; c.fillStyle = colour;
+      const put = (text: string, x: number, y: number, size: number, colour: string, weight = 650) => {
+        c.font = this.font(size, weight);
+        c.fillStyle = colour;
         c.fillText(text, x, y, 936 - x - 50);
       };
-      put(s.data.ticker, 56, 170, 128, p.ink, 720, "semi-condensed");
+      put(s.data.ticker, 56, 170, 128, p.ink, 720);
       put(s.data.name, 60, 236, 42, p.muted, 500);
       put(s.data.price, 56, 370, 84, p.ink, 640);
       put(`${s.data.changeText} on the last day`, 60, 430, 40, (s.data.change ?? 0) < 0 ? p.down : p.up, 600);
@@ -504,7 +500,7 @@ export class MarketScene {
 
   private colourCoins() {
     const pos = this.coinMesh.geometry.attributes.position, col = this.coinMesh.geometry.attributes.color;
-    const front = new THREE.Color("#ffab1a"), back = new THREE.Color(this.theme === "dark" ? "#4a3a58" : "#c9bfd5");
+    const front = new THREE.Color("#ffab1a"), back = new THREE.Color(this.theme === "dark" ? "#525a57" : "#c2c9c5");
     for (let i = 0; i < pos.count; i += 3) {
       const z = pos.getZ(i) + pos.getZ(i + 1) + pos.getZ(i + 2);
       for (let j = i; j < i + 3; j++) { const c = z > 0.001 ? front : back; col.setXYZ(j, c.r, c.g, c.b); }
@@ -603,7 +599,6 @@ export class MarketScene {
     this.glow.intensity = mix(16, 0, light) * p.fan * p.road;
     this.glow.position.set(3, this.future.length ? this.priceY(this.future[0].mid) + 1 : 6, 5);
     this.shade.material.opacity = mix(0.5, 0.26, light);
-    this.floor.material.opacity = mix(0.86, 0.9, light);
     this.sun.target.position.set(p.tx, 0, p.tz);
     this.sun.position.set(p.tx - 14, 34, p.tz + 20);
     this.sun.target.updateMatrixWorld();

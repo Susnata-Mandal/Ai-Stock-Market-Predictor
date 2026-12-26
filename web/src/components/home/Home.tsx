@@ -140,7 +140,7 @@ export default function Home() {
       <section data-scene="hero" className="relative h-svh min-h-[36rem]">
         <Stage>
           <div className="over3d w-full max-w-[40rem] lg:my-auto">
-            <h1 className="display">See where a stock may go next</h1>
+            <h1 className="display">See where a stock may go <em className="text-predict">next</em></h1>
             <p className="lead mt-5 max-w-[30rem]">Forecasts for Indian and US shares, with the chance of a rise and a likely price range.</p>
             <div className="mt-7 max-w-[26rem]" data-solid><SearchBox large /></div>
           </div>
@@ -160,7 +160,7 @@ export default function Home() {
       <section data-scene="history" className={`relative ${flat ? "" : "h-[270vh]"}`}>
         <Stage>
           <div className="over3d max-w-[34rem]">
-            <h2 className="headline">Every bar is one real trading day</h2>
+            <h2 className="headline">Every bar is one <em>real</em> trading day</h2>
             <p className="lead mt-4">Green days closed higher than they opened. Red days closed lower. <span className="hidden sm:inline">Point at any bar to see its date and prices.</span></p>
           </div>
         </Stage>
@@ -169,7 +169,7 @@ export default function Home() {
       <section data-scene="forecast" className={`relative ${flat ? "" : "h-[260vh]"}`}>
         <Stage>
           <div className="over3d w-full max-w-[33rem] lg:my-auto">
-            <h2 className="headline">Then the model looks ahead</h2>
+            <h2 className="headline">Then the model looks <em>ahead</em></h2>
             <p className="lead mt-4 max-w-[29rem]">The orange shape is the likely range. In past tests on Nifty 50 shares, the real price stayed inside it about 8 times out of 10.</p>
             {forecast ? (
               <div className="mt-5 max-w-[29rem]" data-solid>
@@ -202,7 +202,7 @@ export default function Home() {
       <section ref={scoreRef} data-scene="score" className={`relative ${flat ? "" : "h-[330vh]"}`}>
         <Stage>
           <div className="over3d w-full max-w-[31rem] lg:my-auto">
-            <h2 className="headline">How often is it right?</h2>
+            <h2 className="headline">How often is it <em>right</em>?</h2>
             <p className="lead mt-4">Picture 100 next-day predictions. Orange coins are the ones that got up or down right.</p>
             {test && right != null && simple != null ? (
               <ol className="mt-6 space-y-1">
@@ -227,13 +227,13 @@ export default function Home() {
         </Stage>
       </section>
 
-      <div data-scene="flat" className="relative bg-page">
+      <div data-scene="flat" className="relative">
         <section className="mx-auto max-w-7xl px-4 pb-24 pt-28 sm:px-6 lg:pb-32">
-          <h2 className="headline max-w-3xl">Four markets at the last close</h2>
-          <div className="mt-10 border-t border-line">
+          <h2 className="headline max-w-3xl">Four markets at the last <em>close</em></h2>
+          <div className="card mt-10 py-0 sm:py-0 [&>*:last-child]:border-b-0">
             {(indices ?? Array.from({ length: 4 }, () => null)).map((ix, i) => ix ? (
               <Link key={ix.symbol} href={`/stocks/${encodeURIComponent(ix.symbol)}`}
-                className="group grid grid-cols-[1fr_auto] items-center gap-x-6 gap-y-3 border-b border-line py-5 transition-colors hover:bg-surface sm:grid-cols-[1.1fr_1.6fr_1fr_1fr] sm:px-3">
+                className="group grid grid-cols-[1fr_auto] items-center gap-x-6 gap-y-3 border-b border-line py-5 transition-colors hover:bg-raised/40 sm:grid-cols-[1.1fr_1.6fr_1fr_1fr] sm:px-3">
                 <span><b className="text-xl font-semibold">{ix.name}</b><span className="block text-sm text-muted">{ix.market === "IN" ? "India" : "United States"}, {day(ix.as_of)}</span></span>
                 <span className="order-last col-span-2 sm:order-none sm:col-span-1">
                   <Sparkline data={ix.spark} label={`${ix.name} closing level over the last 60 trading days`} height={56} />
@@ -249,9 +249,9 @@ export default function Home() {
           </div>
         </section>
 
-        <section className="border-y border-line bg-surface">
+        <section className="border-y border-line bg-surface/90">
           <div className="mx-auto max-w-7xl px-4 py-24 sm:px-6 lg:py-32">
-            <h2 className="headline max-w-4xl">The next-day forecast changes overnight</h2>
+            <h2 className="headline max-w-4xl">The next-day forecast changes <em>overnight</em></h2>
             <p className="lead mt-4 max-w-2xl">
               Foreign markets trade while India sleeps, and that says a lot about how Indian shares will open. So there are two forecasts: one in the evening, and a better one in the morning.
             </p>
@@ -259,12 +259,14 @@ export default function Home() {
           </div>
         </section>
 
-        <section className="mx-auto grid max-w-7xl gap-x-16 gap-y-8 px-4 py-24 sm:px-6 lg:grid-cols-[1fr_1.15fr] lg:py-32">
-          <h2 className="headline">Saved before anyone knows the answer</h2>
+        <section className="mx-auto max-w-7xl px-4 py-24 sm:px-6 lg:py-32">
+          <div className="over3d grid gap-x-16 gap-y-8 lg:grid-cols-[1fr_1.15fr]">
+          <h2 className="headline">Saved before anyone <em>knows</em> the answer</h2>
           <div className="lg:pt-2">
             <p className="lead">Each forecast is written down with its date and time before the closing price is known, and is never changed. The real price is filled in beside it later.</p>
             <p className="mt-5 text-soft">Every stock page shows its saved forecasts, and a year of tests on days the model had never seen, including the ones it got wrong.</p>
             <Link href={`/stocks/${picked.IN}`} className="btn-quiet mt-7">See a stock&apos;s past predictions</Link>
+          </div>
           </div>
         </section>
       </div>
@@ -272,7 +274,7 @@ export default function Home() {
       <section data-scene="end" className={`relative ${flat ? "" : "h-[150vh]"}`}>
         <Stage className="text-center">
           <div className="over3d mx-auto w-full max-w-3xl">
-            <h2 className="headline">Which stock do you want to check?</h2>
+            <h2 className="headline">Which stock do you want to <em>check</em>?</h2>
             <p className="lead mx-auto mt-4 max-w-xl text-balance">Every Nifty 50 and S&amp;P 500 share is here. You can also type any NSE, BSE or US symbol.</p>
             <div className="mx-auto mt-7 max-w-[28rem] text-left" data-solid><SearchBox large /></div>
           </div>

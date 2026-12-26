@@ -11,14 +11,14 @@ export type Theme = "light" | "dark";
  */
 export const PALETTE = {
   dark: {
-    page: "#170f1e", surface: "#21172a", raised: "#33263f", ink: "#f5effa", muted: "#b0a1bc", grid: "rgba(240,225,255,0.07)", line: "rgba(240,225,255,0.16)",
+    page: "#07130f", surface: "#0f201a", raised: "#1c352b", ink: "#eafff5", muted: "#93b2a4", grid: "rgba(225,255,242,0.07)", line: "rgba(225,255,242,0.17)",
     up: "#3dd598", down: "#ff6d6a", predict: "#ffb320", predictSoft: "rgba(255,179,32,0.20)", predictFaint: "rgba(255,179,32,0.05)",
-    real: "#7db3ff", averages: ["#ff7fb0", "#e58a3c", "#62a5ff", "#b79bff"], simple: "#8d7f99", band: "#a596b2",
+    real: "#7db3ff", averages: ["#ff7fb0", "#e58a3c", "#62a5ff", "#b79bff"], simple: "#7c968a", band: "#93ad9f",
   },
   light: {
-    page: "#ede9f2", surface: "#fbfafd", raised: "#ddd5e7", ink: "#1e1329", muted: "#5e5069", grid: "rgba(35,15,50,0.07)", line: "rgba(35,15,50,0.18)",
+    page: "#e0ebe5", surface: "#f8fcfa", raised: "#cbdcd3", ink: "#0a1f17", muted: "#4a6457", grid: "rgba(8,35,24,0.07)", line: "rgba(8,35,24,0.18)",
     up: "#0b8a58", down: "#cf2f41", predict: "#c26a00", predictSoft: "rgba(255,160,0,0.26)", predictFaint: "rgba(255,160,0,0.07)",
-    real: "#2663c9", averages: ["#c23a78", "#8a4b12", "#2663c9", "#6f4bd0"], simple: "#8d7f99", band: "#75677f",
+    real: "#2663c9", averages: ["#c23a78", "#8a4b12", "#2663c9", "#6f4bd0"], simple: "#7c968a", band: "#5d7569",
   },
 } as const;
 export type Palette = (typeof PALETTE)[Theme];

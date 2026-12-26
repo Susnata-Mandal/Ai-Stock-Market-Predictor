@@ -11,7 +11,7 @@ const MODELS: Record<string, { name: string; about: string; color: string }> = {
   "LightGBM evening": { name: "LightGBM, evening", about: "The same model right after the close, before overnight moves abroad are known.", color: "#b06f1c" },
   GRU: { name: "GRU", about: "Deep learning (a neural network that reads 30 days at a time).", color: "#2f9e9a" },
   LSTM: { name: "LSTM", about: "Deep learning (a neural network that reads 30 days at a time).", color: "#9a7be0" },
-  "No-change baseline": { name: "Simple guess", about: "Always picks whichever was more common before, up or down.", color: "#8d7f99" },
+  "No-change baseline": { name: "Simple guess", about: "Always picks whichever was more common before, up or down.", color: "#7c968a" },
   "Momentum rule": { name: "Follow the trend", about: "If it rose last month, guess it keeps rising.", color: "#5b93ea" },
 };
 // Same up-or-down guesses as the simple guess, so showing it too would only add clutter.
@@ -107,12 +107,12 @@ export default function ReportView() {
   const models = rows.map((r) => String(r.model));
   const years = entry?.by_year?.map((r) => Number(r.fold)) ?? [];
   const levels = sure[market === "nifty50" ? "IN" : "US"];
-  const info = (m: string) => MODELS[m] ?? { name: m, about: "", color: "#8d7f99" };
+  const info = (m: string) => MODELS[m] ?? { name: m, about: "", color: "#7c968a" };
 
   return (
-    <div className="mx-auto w-full max-w-7xl space-y-8 px-4 py-10 sm:px-6">
+    <div className="sheet mx-auto w-full max-w-7xl space-y-8 px-4 py-10 sm:px-6">
       <div className="max-w-3xl space-y-3">
-        <h1 className="headline">Model report: how good are the predictions?</h1>
+        <h1 className="headline">Model report: how <em>good</em> are the predictions?</h1>
         <p className="text-muted">
           We tested the models on past years they had not seen. For each year, a model learns only from the years before it,
           predicts that year, and is then checked against what really happened. 50% right is a coin flip.
