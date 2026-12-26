@@ -9,7 +9,7 @@ and US stocks for the next day and for longer horizons, using machine learning a
 deep learning, and reports its accuracy honestly on years the models never saw.
 
 ### Team
-- **Susnata** (lead developer)
+- **Susnata**
 - **Neel**
 - **Shriyank**
 

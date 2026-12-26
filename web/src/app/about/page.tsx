@@ -21,11 +21,8 @@ export default function Page() {
       <div className="card">
         <h2 className="mb-3 font-medium">Team</h2>
         <ul className="grid gap-2 sm:grid-cols-3">
-          {[["Susnata", "Lead developer"], ["Neel", "Team member"], ["Shriyank", "Team member"]].map(([n, r]) => (
-            <li key={n} className="rounded-xl bg-white/5 p-3">
-              <div className="font-medium">{n}</div>
-              <div className="text-xs text-slate-400">{r}</div>
-            </li>
+          {["Susnata", "Neel", "Shriyank"].map((n) => (
+            <li key={n} className="rounded-xl bg-white/5 p-3 font-medium">{n}</li>
           ))}
         </ul>
       </div>
