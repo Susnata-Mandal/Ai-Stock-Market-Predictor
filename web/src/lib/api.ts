@@ -1,7 +1,52 @@
-export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+export const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000").replace(/\/+$/, "");
+
+// The free online server sleeps when nobody visits, and needs about a minute to start again.
+const SLEEPS = !/\/\/(localhost|127\.0\.0\.1)(:|$)/.test(API_URL);
+const GIVE_UP = 150_000, RETRY = 3_000, SLOW = 4_000, AWAKE = 10 * 60_000;
+
+let lastAnswer = 0;
+let starting = false;
+const listeners = new Set<() => void>();
+function setStarting(value: boolean) {
+  if (starting === value) return;
+  starting = value;
+  listeners.forEach((f) => f());
+}
+export const isStarting = () => starting;
+export function onStarting(f: () => void) {
+  listeners.add(f);
+  return () => { listeners.delete(f); };
+}
+
+/** Like fetch, but keeps trying while the server is starting. */
+async function reach(url: string): Promise<Response> {
+  if (!SLEEPS) return fetch(url);
+  const began = Date.now();
+  const timer = setTimeout(() => { if (Date.now() - lastAnswer > AWAKE) setStarting(true); }, SLOW);
+  try {
+    for (;;) {
+      try {
+        const res = await fetch(url);
+        // Our own server always answers in JSON. Anything else is the host's "not ready" page.
+        if (res.headers.get("content-type")?.includes("json")) {
+          lastAnswer = Date.now();
+          setStarting(false);
+          return res;
+        }
+      } catch {} // no connection, or a "not ready" page the browser may not read
+      if (Date.now() - began > GIVE_UP) {
+        setStarting(false);
+        throw new Error("The prediction server is not answering. Try again in a few minutes.");
+      }
+      await new Promise((r) => setTimeout(r, RETRY));
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 export async function api<T>(path: string): Promise<T> {
-  const res = await fetch(`${API_URL}${path}`);
+  const res = await reach(`${API_URL}${path}`);
   if (!res.ok) {
     let detail = res.statusText;
     try {

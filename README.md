@@ -24,6 +24,7 @@ Yahoo Finance ──► src/stockpred (data, features, models, evaluation, senti
 | `web/` | Next.js 16 website (React 19, Tailwind 4, TradingView Lightweight Charts, Recharts, three.js). The 3D home page is in `web/src/components/home/`. Theme colours are in `web/src/app/globals.css` and `web/src/lib/theme.ts`. The dot board behind the pages is `web/src/components/Backdrop.tsx`, and the fonts (Hanken Grotesk, Bodoni Moda) are set in `web/src/app/layout.tsx` |
 | `app/` | First Streamlit prototype (kept for reference) |
 | `scripts/` | `download_data.py`, `train.py`, `evaluate.py`, `save_news.py`, `save_forecasts.py` |
+| `render.yaml` | Settings for the online prediction server |
 | `reports/` | Walk-forward results shown on the Model report page |
 | `data/market_holidays.csv` | Days the Indian and US markets are closed, used for prediction dates. Add each new year's list in December |
 | `tests/` | pytest suite, runs offline with synthetic data |
@@ -56,6 +57,24 @@ Optional extras:
 pip install -r requirements-dl.txt     # TensorFlow, for the GRU/LSTM model
 pip install transformers torch         # FinBERT news sentiment (VADER is used without it)
 ```
+
+## Put it online
+
+The website runs on [Vercel](https://vercel.com) and the prediction server on
+[Render](https://render.com), both on free plans. Each updates itself after every `git push`.
+
+1. **Models.** The server uses the models trained on the laptop, so they are in Git. After each
+   training: `git add models && git commit -m "Update trained models" && git push`.
+2. **Render.** New > Blueprint > choose this repository. `render.yaml` holds all settings. Copy the
+   address it gives (`https://....onrender.com`) and check that `/api/health` opens.
+3. **Vercel.** Add New > Project > import this repository. Set **Root Directory** to `web` and add the
+   variable `NEXT_PUBLIC_API_URL` with the Render address. If that address changes, redeploy.
+
+The free server sleeps after 15 minutes without visitors and needs about a minute to wake up. The
+website says so and fills in by itself. Open it a few minutes before showing it to someone.
+
+The online server does not save forecasts or headlines, because its files are lost when it sleeps.
+The laptop keeps doing that. The website shows the forecasts that were last pushed to GitHub.
 
 ## Test the models
 

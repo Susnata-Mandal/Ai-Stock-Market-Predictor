@@ -1,13 +1,4 @@
-# Pinned versions checked on PyPI on 2026-12-17
+# Everything: the server, plus the old Streamlit prototype in app/
+-r requirements-api.txt
 streamlit==1.68.0
-yfinance==1.8.0
-pandas==3.1.2
-numpy==2.5.5
 plotly==7.2.0
-pyarrow==26.0.1
-lightgbm==4.7.0
-scikit-learn==1.10.0
-vaderSentiment==3.3.2
-fastapi==0.168.1
-uvicorn[standard]==0.58.0
-joblib==1.6.0

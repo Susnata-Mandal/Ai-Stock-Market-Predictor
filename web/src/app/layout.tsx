@@ -3,6 +3,7 @@ import { Bodoni_Moda, Hanken_Grotesk } from "next/font/google";
 import { Suspense } from "react";
 import Backdrop from "@/components/Backdrop";
 import CandleCursor from "@/components/CandleCursor";
+import ServerStarting from "@/components/ServerStarting";
 import SiteHeader from "@/components/SiteHeader";
 import SiteFooter from "@/components/SiteFooter";
 import { THEME_SCRIPT } from "@/lib/theme-script";
@@ -32,6 +33,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <Suspense fallback={<div className="h-16" />}><SiteHeader /></Suspense>
         <main className="flex-1">{children}</main>
         <SiteFooter />
+        <ServerStarting />
         <CandleCursor />
       </body>
     </html>
