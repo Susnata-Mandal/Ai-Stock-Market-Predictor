@@ -10,10 +10,10 @@ const steps = [
 
 export default function Page() {
   return (
-    <div className="max-w-3xl space-y-8">
+    <div className="mx-auto w-full max-w-4xl space-y-8 px-4 py-10 sm:px-6">
       <div className="space-y-3">
-        <h1 className="text-3xl font-semibold tracking-tight">About this project</h1>
-        <p className="text-slate-400">
+        <h1 className="headline">About this project</h1>
+        <p className="text-muted">
           A college project that forecasts Indian and US stocks for the next day, week, month and three months, and
           reports its accuracy honestly.
         </p>
@@ -22,19 +22,19 @@ export default function Page() {
         <h2 className="mb-3 font-medium">Team</h2>
         <ul className="grid gap-2 sm:grid-cols-3">
           {["Susnata", "Neel", "Shriyank"].map((n) => (
-            <li key={n} className="rounded-xl bg-white/5 p-3 font-medium">{n}</li>
+            <li key={n} className="rounded-xl bg-raised/60 p-3 font-medium">{n}</li>
           ))}
         </ul>
       </div>
       <ol className="space-y-3">
         {steps.map(([t, d], i) => (
           <li key={t} className="card flex gap-4">
-            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-emerald-400/15 text-sm text-emerald-300">{i + 1}</span>
-            <div><h3 className="font-medium">{t}</h3><p className="text-sm text-slate-400">{d}</p></div>
+            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-raised text-sm text-up">{i + 1}</span>
+            <div><h3 className="font-medium">{t}</h3><p className="text-sm text-muted">{d}</p></div>
           </li>
         ))}
       </ol>
-      <div className="card border-amber-400/30 text-sm text-amber-100">
+      <div className="card border-predict text-sm text-ink">
         <b>Disclaimer.</b> This site is for learning. It is not financial advice. Stock prices are hard to predict and
         past accuracy does not guarantee future results.
       </div>

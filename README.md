@@ -21,7 +21,7 @@ Yahoo Finance ──► src/stockpred (data, features, models, evaluation, senti
 | --- | --- |
 | `src/stockpred/` | Python package: tickers, data download and cache, indicators, features, models, deep learning, evaluation, sentiment, forecasting |
 | `api/` | FastAPI backend serving prices, forecasts, news and the model report |
-| `web/` | Next.js 16 website (React 19, Tailwind 4, TradingView Lightweight Charts, Recharts) |
+| `web/` | Next.js 16 website (React 19, Tailwind 4, TradingView Lightweight Charts, Recharts, three.js). The 3D home page is in `web/src/components/home/`. Theme colours are in `web/src/app/globals.css` and `web/src/lib/theme.ts` |
 | `app/` | First Streamlit prototype (kept for reference) |
 | `scripts/` | `download_data.py`, `train.py`, `evaluate.py`, `save_news.py`, `save_forecasts.py` |
 | `reports/` | Walk-forward results shown on the Model report page |

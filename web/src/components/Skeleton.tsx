@@ -1,3 +1,3 @@
 export default function Skeleton({ className = "" }: { className?: string }) {
-  return <div className={`animate-pulse rounded-xl bg-white/5 ${className}`} />;
+  return <div className={`animate-pulse rounded-xl bg-raised/60 ${className}`} />;
 }
