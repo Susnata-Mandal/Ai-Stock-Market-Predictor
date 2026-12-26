@@ -1,4 +1,4 @@
-import type { Forecast } from "./api";
+import type { Forecast, Report } from "./api";
 
 /** Plain-language readings of the numbers on the stock page. */
 export type Reading = { label: string; text: string };
@@ -45,4 +45,17 @@ export function forecastSummary(forecasts: Forecast[]): string {
   if (!up.length && !down.length) return "The model sees no clear direction, up or down, for any period.";
   const leans = [up.length ? `up over ${join(up)}` : "", down.length ? `down over ${join(down)}` : ""].filter(Boolean);
   return `The model leans ${leans.join(", and ")}.` + (unclear.length ? ` It sees no clear direction over ${join(unclear)}.` : "");
+}
+
+/** How often the direction was right in past tests, by days ahead: the live model against the simple guess. */
+export function pastTests(report: Report | null, market: string): Record<number, { model: number; simple: number }> {
+  const out: Record<number, { model: number; simple: number }> = {};
+  const universe = market === "IN" ? "nifty50" : "sp500";
+  for (const [tag, entry] of Object.entries(report ?? {})) {
+    const m = tag.match(/^(\w+?)_h(\d+)_baselines-lightgbm$/);
+    const accuracy = (name: string) => entry.summary.find((r) => r.model === name)?.direction_accuracy;
+    const model = accuracy("LightGBM"), simple = accuracy("No-change baseline");
+    if (m?.[1] === universe && typeof model === "number" && typeof simple === "number") out[Number(m[2])] = { model, simple };
+  }
+  return out;
 }

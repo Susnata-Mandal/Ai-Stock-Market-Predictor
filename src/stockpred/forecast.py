@@ -20,6 +20,7 @@ from .config import HORIZONS, MODELS_DIR
 from .data import load_many, load_prices
 from .features import build_dataset, feature_columns
 from .models import LightGBMModel
+from .sessions import next_sessions
 from .tickers import market_of, nifty50, sp500
 
 MARKETS = {
@@ -98,10 +99,11 @@ def forecast(symbol: str, prices: pd.DataFrame | None = None) -> dict:
     last_date = row.index.get_level_values("Date")[0]
     last_close = float(df["Close"].iloc[-1])
     out = []
+    sessions = next_sessions(last_date, max(meta["horizons"].values()), market)
     for label, model in models.items():
         h = meta["horizons"][label]
         p = model.predict(X).iloc[0]
-        target = (last_date + pd.offsets.BDay(h)).date()
+        target = sessions[h - 1].date()
         out.append(Forecast(
             horizon=label, days=h, target_date=str(target), p_up=float(p["p_up"]),
             expected_return=float(np.expm1(p["ret"])), low_return=float(np.expm1(p["q10"])),
@@ -111,11 +113,11 @@ def forecast(symbol: str, prices: pd.DataFrame | None = None) -> dict:
     drivers = explain(models[next(iter(models))], X)
     return {"symbol": symbol, "market": market, "as_of": str(last_date.date()), "last_close": last_close,
             "model": "LightGBM", "trained_on": f"{meta['n_stocks']} stocks, data until {meta['data_until']}",
-            "forecasts": out, "drivers": drivers}
+            "future_dates": [str(d.date()) for d in sessions], "forecasts": out, "drivers": drivers}
 
 
 FEATURE_LABELS = {
-    "ret_1": "Yesterday's move", "ret_5": "Last week's move", "ret_21": "Last month's move",
+    "ret_1": "The last day's move", "ret_5": "Last week's move", "ret_21": "Last month's move",
     "ret_63": "Last 3 months' move", "ret_252": "Last year's move", "rsi_14": "RSI",
     "vol_21": "Recent volatility", "dist_sma_50": "Distance from 50-day average",
     "dist_sma_200": "Distance from 200-day average", "mkt_ret_1": "Market's last day",

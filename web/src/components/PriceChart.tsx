@@ -7,7 +7,9 @@ import {
 } from "lightweight-charts";
 import type { Prices } from "@/lib/api";
 import { compact, day, money } from "@/lib/format";
+import type { PredictedDay } from "@/lib/prediction";
 import { averageReading, macdReading, rsiReading, type Reading } from "@/lib/readings";
+import { PREDICTION, PredictionSeries } from "./predictionSeries";
 
 export const AVERAGES: { key: string; days: number; color: string }[] = [
   { key: "sma20", days: 20, color: "#d55181" },
@@ -20,13 +22,13 @@ const UP = "#34d399", DOWN = "#fb7185", RSI = "#3987e5", MACD = "#3987e5", SIGNA
 
 const t = (d: string) => (Date.parse(d + "T00:00:00Z") / 1000) as UTCTimestamp;
 
-function Key({ color, shape = "line", children }: { color: string; shape?: "line" | "dash" | "box"; children: ReactNode }) {
+function Key({ color, shape = "line", children }: { color: string; shape?: "line" | "dash" | "dot" | "box"; children: ReactNode }) {
   return (
     <span className="flex items-center gap-1.5">
       {shape === "box" ? (
         <i className="inline-block h-2.5 w-2.5 rounded-[2px]" style={{ background: color }} />
       ) : (
-        <i className="inline-block w-4 border-t-2" style={{ borderColor: color, borderStyle: shape === "dash" ? "dashed" : "solid" }} />
+        <i className="inline-block w-4 border-t-2" style={{ borderColor: color, borderStyle: shape === "dash" ? "dashed" : shape === "dot" ? "dotted" : "solid" }} />
       )}
       {children}
     </span>
@@ -55,15 +57,19 @@ function Graph({ title, about, values, legend, reading, height, chartRef }: {
   );
 }
 
-export default function PriceChart({ data, mas, bollinger, momentum }: {
-  data: Prices; mas: string[]; bollinger: boolean; momentum: boolean;
+export default function PriceChart({ data, predicted, mas, bollinger, momentum }: {
+  data: Prices; predicted: PredictedDay[]; mas: string[]; bollinger: boolean; momentum: boolean;
 }) {
   const priceEl = useRef<HTMLDivElement>(null);
   const volumeEl = useRef<HTMLDivElement>(null);
   const rsiEl = useRef<HTMLDivElement>(null);
   const macdEl = useRef<HTMLDivElement>(null);
   const [hover, setHover] = useState<number | null>(null);
-  const index = useMemo(() => new Map(data.dates.map((d, i) => [t(d) as number, i])), [data]);
+  // The prediction starts on the last real day, so the days after it are the new ones.
+  const future = useMemo(() => predicted.slice(1), [predicted]);
+  // Position of each day on the graphs: real days first, then the predicted ones.
+  const index = useMemo(
+    () => new Map([...data.dates, ...future.map((p) => p.date)].map((d, i) => [t(d) as number, i])), [data, future]);
 
   useEffect(() => {
     if (!priceEl.current || !volumeEl.current) return;
@@ -77,7 +83,7 @@ export default function PriceChart({ data, mas, bollinger, momentum }: {
         grid: { vertLines: { color: "rgba(255,255,255,0.04)" }, horzLines: { color: "rgba(255,255,255,0.05)" } },
         // The same axis width everywhere keeps dates lined up from one graph to the next.
         rightPriceScale: { borderColor: "rgba(255,255,255,0.1)", minimumWidth: 88 },
-        timeScale: { borderColor: "rgba(255,255,255,0.1)", rightOffset: 4 },
+        timeScale: { borderColor: "rgba(255,255,255,0.1)", rightOffset: 4, minBarSpacing: 0.05 },
         crosshair: { mode: 0 },
         // Let the page scroll normally; pinch or ctrl+wheel still zooms.
         handleScroll: { mouseWheel: false, vertTouchDrag: false },
@@ -86,8 +92,10 @@ export default function PriceChart({ data, mas, bollinger, momentum }: {
       return createChart(el, options);
     };
     // Days without a value stay in as blanks, so every graph has the same dates.
-    const points = (values: (number | null)[] | undefined) =>
-      data.dates.map((d, i) => (values?.[i] == null ? { time: t(d) } : { time: t(d), value: values[i] as number }));
+    const ahead = future.map((p) => ({ time: t(p.date) }));
+    const points = (values: (number | null)[] | undefined) => [
+      ...data.dates.map((d, i) => (values?.[i] == null ? { time: t(d) } : { time: t(d), value: values[i] as number })), ...ahead,
+    ];
     const line = (chart: IChartApi, key: string, color: string, width: 1 | 2 = 2, style = 0) => {
       const s = chart.addSeries(LineSeries, { color, lineWidth: width, lineStyle: style, priceLineVisible: false, lastValueVisible: false });
       s.setData(points(data.indicators[key]));
@@ -102,13 +110,19 @@ export default function PriceChart({ data, mas, bollinger, momentum }: {
     candles.setData(data.dates.map((d, i) => ({ time: t(d), open: data.open[i], high: data.high[i], low: data.low[i], close: data.close[i] })));
     AVERAGES.filter((a) => mas.includes(a.key)).forEach((a) => line(price, a.key, a.color));
     if (bollinger) ["bb_upper", "bb_lower"].forEach((k) => line(price, k, BAND_COLOR, 1, 2));
-    drawn.push({ chart: price, main: candles, values: data.close });
+    if (predicted.length) {
+      const prediction = price.addCustomSeries(new PredictionSeries());
+      prediction.setData(predicted.map(({ date, ...p }) => ({ ...p, time: t(date) })));
+    }
+    drawn.push({ chart: price, main: candles, values: [...data.close, ...future.map((p) => p.mid)] });
 
     const volume = make(volumeEl.current);
     const bars = volume.addSeries(HistogramSeries, {
       priceFormat: { type: "custom", formatter: compact, minMove: 1 }, priceLineVisible: false, lastValueVisible: false,
     });
-    bars.setData(data.dates.map((d, i) => ({ time: t(d), value: data.volume[i], color: data.close[i] >= data.open[i] ? UP + "99" : DOWN + "99" })));
+    bars.setData([
+      ...data.dates.map((d, i) => ({ time: t(d), value: data.volume[i], color: data.close[i] >= data.open[i] ? UP + "99" : DOWN + "99" })), ...ahead,
+    ]);
     drawn.push({ chart: volume, main: bars, values: data.volume });
 
     if (momentum && rsiEl.current && macdEl.current) {
@@ -156,10 +170,11 @@ export default function PriceChart({ data, mas, bollinger, momentum }: {
       });
     });
     return () => drawn.forEach(({ chart }) => chart.remove());
-  }, [data, mas, bollinger, momentum, index]);
+  }, [data, predicted, future, mas, bollinger, momentum, index]);
 
   const last = data.dates.length - 1;
   const i = hover != null && hover <= last ? hover : last;
+  const guess = hover != null && hover > last ? future[hover - last - 1] : undefined;
   if (last < 0) return <p className="text-sm text-slate-400">No prices for this period.</p>;
   const when = day(data.dates[i]);
   const m = (v: number) => money(v, data.currency);
@@ -169,10 +184,15 @@ export default function PriceChart({ data, mas, bollinger, momentum }: {
   return (
     <div className="space-y-6">
       <Graph
-        title="Share price" height="h-[360px]" chartRef={priceEl}
-        about="Each bar is one trading day (one candle). Green means the price ended the day higher than it opened, red means lower. The thin line shows the day's highest and lowest price."
-        values={<>{when}: opened {m(data.open[i])}, closed <b className="text-white">{m(data.close[i])}</b></>}
+        title={predicted.length ? "Share price: real and predicted" : "Share price"} height="h-[380px]" chartRef={priceEl}
+        about={(predicted.length ? "Left of the white line is what really happened. Right of it, in yellow, is the prediction. " : "")
+          + "Each green or red bar is one trading day, and its thin line shows the day's highest and lowest price."}
+        values={guess ? <>{day(guess.date)}: <b style={{ color: PREDICTION }}>predicted {m(guess.mid)}</b>, likely {m(guess.low)} to {m(guess.high)}</> : <>{when}: opened {m(data.open[i])}, closed <b className="text-white">{m(data.close[i])}</b></>}
         legend={<>
+          {predicted.length > 0 && <>
+            <Key color={PREDICTION} shape="dot">Predicted price</Key>
+            <Key color={PREDICTION + "55"} shape="box">Likely range (meant to hold the price 8 times out of 10)</Key>
+          </>}
           <Key color={UP} shape="box">Closed higher than it opened</Key>
           <Key color={DOWN} shape="box">Closed lower than it opened</Key>
           {AVERAGES.filter((a) => mas.includes(a.key)).map((a) => (
@@ -180,7 +200,7 @@ export default function PriceChart({ data, mas, bollinger, momentum }: {
           ))}
           {bollinger && <Key color={BAND_COLOR} shape="dash">Bollinger bands (usual price range)</Key>}
         </>}
-        reading={averageReading(data.close[last], at("sma200", last))}
+        reading={mas.includes("sma200") ? averageReading(data.close[last], at("sma200", last)) : null}
       />
       <Graph
         title="Trading volume" height="h-[150px]" chartRef={volumeEl}

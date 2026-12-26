@@ -77,13 +77,30 @@ def prices(symbol: str) -> pd.DataFrame:
 
 
 def resolve(symbol: str, exchange: str | None) -> str:
+    """Yahoo symbol for what was typed. A plain symbol we don't list is tried on NSE, then in the US."""
     try:
-        return to_yahoo(symbol, exchange or ("NSE" if "." not in symbol and not symbol.startswith("^")
-                                            and symbol.upper() not in US_SYMBOLS else "US"))
+        if exchange or "." in symbol or symbol.startswith("^") or symbol.upper() in US_SYMBOLS:
+            return to_yahoo(symbol, exchange or "US")
+        nse, us = to_yahoo(symbol, "NSE"), to_yahoo(symbol, "US")
     except ValueError as exc:
         raise HTTPException(400, str(exc))
+    for sym in (nse, us):
+        try:
+            prices(sym)
+            return sym
+        except HTTPException as exc:
+            if exc.status_code != 404:
+                raise
+    raise HTTPException(404, f"No share called {symbol.upper()} was found on NSE or in the US. Check the spelling, "
+                             "or add .BO for a share listed on BSE.")
 
 
+def unit_of(sym: str) -> str:
+    """Index levels are points, not money."""
+    return "POINTS" if sym.startswith("^") else currency_of(sym)
+
+
+INDEX_NAMES = {sym: name for name, sym in INDICES.items()}
 US_SYMBOLS = {s.symbol for s in default_universe() if s.market == "US"}
 
 
@@ -116,6 +133,7 @@ def indices():
         st = ind.summary_stats(df)
         tail = df["Close"].tail(60)
         out.append({"name": name, "symbol": sym, "market": market_of(sym), "last": st["last_close"],
+                    "as_of": str(df.index[-1].date()),
                     "change_1d": _clean(st["change_1d"]), "change_1y": _clean(st["change_1y"]),
                     "spark": _series(tail, 2)})
     return out
@@ -126,8 +144,8 @@ def summary(symbol: str, exchange: str | None = None):
     sym = resolve(symbol, exchange)
     df = prices(sym)
     st = {k: _clean(v) for k, v in ind.summary_stats(df).items()}
-    name = next((s.name for s in default_universe() if s.symbol == sym), sym)
-    return {"symbol": sym, "name": name, "market": market_of(sym), "currency": currency_of(sym),
+    name = next((s.name for s in default_universe() if s.symbol == sym), INDEX_NAMES.get(sym, sym))
+    return {"symbol": sym, "name": name, "market": market_of(sym), "currency": unit_of(sym),
             "as_of": str(df.index[-1].date()), "first_date": str(df.index[0].date()),
             "note": df.attrs.get("source_note"), **st}
 
@@ -147,7 +165,7 @@ def stock_prices(symbol: str, period: str = "1Y", exchange: str | None = None):
     mask = slice(None) if days is None else df.index >= df.index[-1] - pd.Timedelta(days=days)
     v, f = df[mask], full[mask]
     return {
-        "symbol": sym, "currency": currency_of(sym),
+        "symbol": sym, "currency": unit_of(sym),
         "dates": [d.strftime("%Y-%m-%d") for d in v.index],
         "open": _series(v["Open"], 2), "high": _series(v["High"], 2), "low": _series(v["Low"], 2),
         "close": _series(v["Close"], 2), "volume": _series(v["Volume"], 0),

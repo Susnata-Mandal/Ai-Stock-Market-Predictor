@@ -15,7 +15,6 @@ export default function NewsPanel({ symbol }: { symbol: string }) {
   if (error)
     return (
       <div className="card text-sm text-slate-400" title={error}>
-        <h3 className="mb-1 font-medium text-slate-200">News sentiment</h3>
         News could not be loaded right now. Try again in a few minutes.
       </div>
     );
@@ -44,7 +43,7 @@ export default function NewsPanel({ symbol }: { symbol: string }) {
             <a href={h.link} target="_blank" rel="noreferrer" className="hover:text-white">
               {h.title}
               <span className="ml-2 text-xs text-slate-500">
-                {h.source}{h.published ? ` · ${new Date(h.published).toLocaleDateString()}` : ""}
+                {h.source}{h.published ? ` · ${new Date(h.published).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}` : ""}
               </span>
             </a>
           </li>

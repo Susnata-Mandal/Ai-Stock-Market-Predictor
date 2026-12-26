@@ -1,0 +1,50 @@
+"""Trading days: which days the markets are open, and when a day's price is final.
+
+Holidays come from data/market_holidays.csv (NSE/BSE and NYSE calendars, late 2026 and
+2027). Add the new year's dates there when the exchanges publish them each December.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, time, timedelta
+from functools import lru_cache
+from zoneinfo import ZoneInfo
+
+import pandas as pd
+
+from .config import DATA_DIR
+
+# Closing time, plus half an hour for the official closing price to reach Yahoo.
+CLOSES = {
+    "IN": (ZoneInfo("Asia/Kolkata"), time(16, 0)),
+    "US": (ZoneInfo("America/New_York"), time(16, 30)),
+}
+
+
+@lru_cache(maxsize=None)
+def holidays(market: str) -> tuple[pd.Timestamp, ...]:
+    df = pd.read_csv(DATA_DIR / "market_holidays.csv", parse_dates=["date"])
+    return tuple(df.loc[df["market"] == market, "date"])
+
+
+def next_sessions(last: pd.Timestamp, n: int, market: str) -> pd.DatetimeIndex:
+    """The ``n`` trading days after ``last``, skipping weekends and market holidays."""
+    offset = pd.offsets.CustomBusinessDay(holidays=list(holidays(market)))
+    return pd.date_range(last + offset, periods=n, freq=offset)
+
+
+def last_final_day(market: str, now: datetime | None = None) -> pd.Timestamp:
+    """Latest calendar day whose closing price is final (it may be a day off)."""
+    tz, close = CLOSES[market]
+    local = (now or datetime.now(tz)).astimezone(tz)
+    day = local.date() if local.time() >= close else local.date() - timedelta(days=1)
+    return pd.Timestamp(day)
+
+
+def last_close_time(market: str, now: datetime | None = None) -> float:
+    """When the latest weekday's closing price became final, as a Unix timestamp."""
+    tz, close = CLOSES[market]
+    day = last_final_day(market, now)
+    while day.weekday() >= 5:
+        day -= pd.Timedelta(days=1)
+    return datetime.combine(day.date(), close, tzinfo=tz).timestamp()

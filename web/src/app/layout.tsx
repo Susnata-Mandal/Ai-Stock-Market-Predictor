@@ -17,19 +17,19 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     <html lang="en" className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}>
       <body className="flex min-h-full flex-col font-sans">
         <header className="sticky top-0 z-30 border-b border-white/10 bg-[#060b16]/80 backdrop-blur">
-          <nav className="mx-auto flex max-w-7xl items-center gap-6 px-4 py-3">
+          <nav className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-6 gap-y-3 px-4 py-3">
             <Link href="/" className="flex items-center gap-2 font-semibold tracking-tight">
               <span className="grid h-8 w-8 place-items-center rounded-lg bg-gradient-to-br from-emerald-400 to-sky-500 text-slate-950">
                 ↗
               </span>
               <span className="hidden sm:inline">AI Stock Predictor</span>
             </Link>
-            <div className="flex gap-4 text-sm text-slate-400">
+            <div className="flex gap-4 whitespace-nowrap text-sm text-slate-300">
               <Link href="/" className="hover:text-white">Markets</Link>
               <Link href="/report" className="hover:text-white">Model report</Link>
               <Link href="/about" className="hover:text-white">About</Link>
             </div>
-            <div className="ml-auto w-full max-w-sm">
+            <div className="w-full sm:ml-auto sm:w-auto sm:min-w-64 sm:max-w-sm sm:flex-1">
               <SearchBox />
             </div>
           </nav>

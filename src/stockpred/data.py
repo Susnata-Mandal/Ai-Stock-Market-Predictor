@@ -15,6 +15,8 @@ from pathlib import Path
 import pandas as pd
 
 from .config import CACHE_DIR, CACHE_MAX_AGE_HOURS, DEFAULT_START
+from .sessions import last_close_time, last_final_day
+from .tickers import market_of
 
 PRICE_COLUMNS = ["Open", "High", "Low", "Close", "Adj Close", "Volume"]
 
@@ -79,7 +81,13 @@ def download(symbol: str, start: str = DEFAULT_START, end: str | None = None) ->
         threads=False,
         multi_level_index=False,
     )
-    return clean_prices(raw, symbol)
+    df = clean_prices(raw, symbol)
+    # While the market is open Yahoo adds a half-finished row for today. Leave it out, so
+    # every price is a real closing price, as in training.
+    df = df[df.index <= last_final_day(market_of(symbol))]
+    if df.empty:
+        raise NoDataError(f"No finished trading days for {symbol!r} yet")
+    return df
 
 
 def load_prices(
@@ -90,7 +98,9 @@ def load_prices(
 ) -> pd.DataFrame:
     """Prices for ``symbol`` from the cache, downloading when missing or stale."""
     path = _cache_path(symbol)
-    fresh = path.exists() and (time.time() - path.stat().st_mtime) < max_age_hours * 3600
+    saved = path.stat().st_mtime if path.exists() else 0.0
+    # Refresh when the file is old, or when the market has closed since it was saved.
+    fresh = time.time() - saved < max_age_hours * 3600 and saved >= last_close_time(market_of(symbol))
     if fresh and not refresh:
         df = pd.read_parquet(path)
         if df.index.min() <= pd.Timestamp(start) + pd.Timedelta(days=10):

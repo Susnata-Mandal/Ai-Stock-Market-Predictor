@@ -1,4 +1,4 @@
-export default function Sparkline({ data, height = 40 }: { data: (number | null)[]; height?: number }) {
+export default function Sparkline({ data, label, height = 40 }: { data: (number | null)[]; label: string; height?: number }) {
   const v = data.filter((x): x is number => x != null);
   if (v.length < 2) return null;
   const min = Math.min(...v), max = Math.max(...v);
@@ -7,7 +7,7 @@ export default function Sparkline({ data, height = 40 }: { data: (number | null)
   const up = v[v.length - 1] >= v[0];
   const color = up ? "#34d399" : "#fb7185";
   return (
-    <svg viewBox={`0 0 ${w} ${height}`} className="h-10 w-full" preserveAspectRatio="none">
+    <svg role="img" aria-label={label} viewBox={`0 0 ${w} ${height}`} className="h-10 w-full" preserveAspectRatio="none">
       <defs>
         <linearGradient id={`g${up}`} x1="0" x2="0" y1="0" y2="1">
           <stop offset="0" stopColor={color} stopOpacity="0.35" />

@@ -25,6 +25,7 @@ Yahoo Finance ──► src/stockpred (data, features, models, evaluation, senti
 | `app/` | First Streamlit prototype (kept for reference) |
 | `scripts/` | `download_data.py`, `train.py`, `evaluate.py` |
 | `reports/` | Walk-forward results shown on the Model report page |
+| `data/market_holidays.csv` | Days the Indian and US markets are closed, used for prediction dates. Add each new year's list in December |
 | `tests/` | pytest suite, runs offline with synthetic data |
 
 ## Run it on your laptop
@@ -60,6 +61,7 @@ pip install transformers torch         # FinBERT news sentiment (VADER is used w
 
 ```bash
 python scripts/evaluate.py --universe nifty50 --horizon 1
+python scripts/evaluate.py --universe sp500 --limit 120 --horizon 1
 python scripts/evaluate.py --universe nifty50 --horizon 1 --models baselines,lightgbm,gru --first-test-year 2024
 pytest -q
 ```

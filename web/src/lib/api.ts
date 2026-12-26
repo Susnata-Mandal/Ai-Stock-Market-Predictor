@@ -15,12 +15,12 @@ export async function api<T>(path: string): Promise<T> {
 export type Stock = { symbol: string; name: string; market: "IN" | "US" };
 
 export type IndexQuote = {
-  name: string; symbol: string; market: string; last: number;
+  name: string; symbol: string; market: string; last: number; as_of: string;
   change_1d: number | null; change_1y: number | null; spark: (number | null)[];
 };
 
 export type Summary = {
-  symbol: string; name: string; market: string; currency: "INR" | "USD"; as_of: string;
+  symbol: string; name: string; market: string; currency: "INR" | "USD" | "POINTS"; as_of: string;
   first_date: string; note: string | null; last_close: number; change_1d: number | null;
   change_1m: number | null; change_1y: number | null; volatility_1y: number | null;
   max_drawdown: number | null; high_52w: number; low_52w: number;
@@ -40,7 +40,7 @@ export type Forecast = {
 
 export type ForecastResponse = {
   symbol: string; market: string; as_of: string; last_close: number; model: string;
-  trained_on: string; forecasts: Forecast[];
+  trained_on: string; future_dates: string[]; forecasts: Forecast[];
   drivers: { feature: string; label: string; value: number | null; effect: number }[];
 };
 

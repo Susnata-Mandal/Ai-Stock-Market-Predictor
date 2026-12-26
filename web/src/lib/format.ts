@@ -1,4 +1,4 @@
-export const cur = (c: string) => (c === "INR" ? "\u20b9" : "$");
+export const cur = (c: string) => (c === "INR" ? "\u20b9" : c === "USD" ? "$" : "");
 
 export function money(v: number | null | undefined, currency = "USD", digits = 2) {
   if (v == null || Number.isNaN(v)) return "–";
