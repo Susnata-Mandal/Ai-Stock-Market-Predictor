@@ -74,6 +74,17 @@ pytest -q
 | Next day | LightGBM | 51.1% | 50.9% | Ranks winners above losers slightly (rank IC 0.03) |
 | 1 month | LightGBM | 55.5% | 56.9% (always up) | Forecasts correlate with outcomes (0.09); the baseline wins on hit rate because stocks rise more often than fall |
 
+### US stocks (120 S&P 500 stocks, walk-forward, 2018–2026)
+
+| Horizon | LightGBM direction right | Simple guess | 80% range held |
+| --- | --- | --- | --- |
+| Next day | 50.4% | 52.3% | 79.2% |
+| 1 week | 52.6% | 54.3% | 80.0% |
+| 1 month | 53.9% | 56.5% | 79.6% |
+| 3 months | 57.3% | 59.8% | 79.4% |
+
+On US stocks the model is worse than the simple guess at calling the direction. Only its price ranges are reliable.
+
 The 80% price ranges are calibrated so that about 80% of real outcomes fall inside them.
 See `reports/` or the website's Model report page for full numbers.
 

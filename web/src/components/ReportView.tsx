@@ -17,7 +17,7 @@ const MODELS: Record<string, { name: string; about: string; color: string }> = {
 const HIDDEN = new Set(["Average-drift baseline"]);
 
 const HORIZONS: [string, string][] = [["1", "Next day"], ["5", "1 week"], ["21", "1 month"], ["63", "3 months"]];
-const MARKETS: [string, string][] = [["nifty50", "India (Nifty 50)"], ["sp500", "US (S&P 500)"]];
+const MARKETS: [string, string][] = [["nifty50", "India (Nifty 50)"], ["sp500", "US (120 S&P 500 stocks)"]];
 
 const find = (report: Report, market: string, days: string, gru: boolean) =>
   Object.entries(report).find(([tag]) => tag.startsWith(`${market}_h${days}_`) && tag.includes("gru") === gru)?.[1];
