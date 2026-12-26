@@ -10,8 +10,13 @@ from fastapi.testclient import TestClient
 from stockpred import data as data_mod
 from stockpred import forecast as fc
 from stockpred import news_store
-from stockpred.models import LightGBMModel
+from stockpred.models import LightGBMModel, OpeningModel
 from tests_helpers import synthetic_panel
+
+
+class SmallOpening(OpeningModel):
+    def __init__(self):
+        super().__init__(n_estimators=10, min_child_samples=20)
 
 
 @pytest.fixture(scope="module")
@@ -40,6 +45,7 @@ def trained(monkeypatch, models_dir, panel):
     monkeypatch.setitem(fc.MARKETS, "IN", {**fc.MARKETS["IN"], "universe": lambda: [
         type("S", (), {"symbol": s}) for s in stocks]})
     monkeypatch.setattr(fc, "LightGBMModel", lambda: LightGBMModel(n_estimators=10, min_child_samples=20))
+    monkeypatch.setattr(fc, "OpeningModel", SmallOpening)
     fc._cache.clear()
     if not fc.models_available("IN"):  # train once, use in every test here
         fc.train_market("IN", horizons={"1 day": 1, "1 month": 21})
@@ -96,6 +102,35 @@ def test_overnight_model_is_used_only_when_the_night_is_over(trained, monkeypatc
         monkeypatch.setattr(fc.overnight, "known", lambda *a, known=known: known)
         f = fc.forecast("S0.NS", panel["S0.NS"])["forecasts"]
         assert [x["includes_overnight"] for x in f] == [known, False]
+
+
+def test_opening_and_confidence_wait_for_the_night(trained, monkeypatch, panel):
+    meta = json.loads((trained / "meta_IN.json").read_text())
+    assert set(meta["confidence"]) == {"1 day"}  # only the next-day morning model
+    monkeypatch.setattr(fc.overnight, "known", lambda *a: False)
+    f = fc.forecast("S0.NS", panel["S0.NS"])
+    assert f["opening"]["p_up"] is None and [x["confidence"] for x in f["forecasts"]] == [None, None]
+    monkeypatch.setattr(fc.overnight, "known", lambda *a: True)
+    f = fc.forecast("S0.NS", panel["S0.NS"])
+    assert 0 < f["opening"]["p_up"] < 1 and f["opening"]["date"] == f["forecasts"][0]["target_date"]
+    assert f["opening"]["confidence"] in ("low", "medium", "high")
+    assert f["forecasts"][0]["confidence"] in ("low", "medium", "high") and f["forecasts"][1]["confidence"] is None
+    index = fc.forecast("^NSEI", panel["^NSEI"])
+    assert index["opening"] is None and index["forecasts"][0]["confidence"] is None
+
+
+def test_models_trained_before_this_version_still_work(trained, monkeypatch, panel):
+    monkeypatch.setattr(fc.overnight, "known", lambda *a: True)
+    path = trained / "meta_IN.json"
+    text = path.read_text()
+    old = {k: v for k, v in json.loads(text).items() if k not in ("opening", "confidence")}
+    path.write_text(json.dumps(old))
+    fc._cache.clear()
+    try:
+        f = fc.forecast("S0.NS", panel["S0.NS"])
+        assert f["opening"] is None and f["forecasts"][0]["confidence"] is None
+    finally:
+        path.write_text(text)
 
 
 def test_forecast_works_without_foreign_prices(trained, monkeypatch):

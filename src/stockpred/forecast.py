@@ -18,11 +18,11 @@ import joblib
 import numpy as np
 import pandas as pd
 
-from . import overnight
+from . import confidence, overnight
 from .config import HORIZONS, MODELS_DIR
 from .data import DataUnavailableError, NoDataError, load_many, load_prices
 from .features import build_dataset, feature_columns
-from .models import LightGBMModel
+from .models import LightGBMModel, OpeningModel
 from .sessions import next_sessions
 from .tickers import market_of, nifty50, sp500
 
@@ -61,6 +61,10 @@ def _past_path(market: str, h: int):
     return MODELS_DIR / f"past_{market}_h{h}.joblib"
 
 
+def _opening_path(market: str):
+    return MODELS_DIR / f"opening_{market}.joblib"
+
+
 def _save(obj, path) -> None:
     """Replace the file in one step, so the running API never loads half a model."""
     tmp = path.with_suffix(".tmp")
@@ -95,7 +99,8 @@ def train_market(market: str, limit: int | None = None, horizons: dict[str, int]
     meta = {"market": market, "n_stocks": len(prices), "symbols": list(prices),
             "features": feats, "morning_features": morning_feats, "morning": [],
             "trained_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-            "data_until": str(data.index.get_level_values("Date").max().date()), "horizons": {}, "past": {}}
+            "data_until": str(data.index.get_level_values("Date").max().date()), "horizons": {}, "past": {},
+            "confidence": {}}
     dates = data.index.get_level_values("Date")
     for label, h in horizons.items():
         train = data.dropna(subset=[f"y_{h}"])
@@ -111,11 +116,23 @@ def train_market(market: str, limit: int | None = None, horizons: dict[str, int]
         # A second model that never sees the last year, to compare its predictions with real prices.
         train_end, first_day = past_split(dates, h)
         old = data[dates <= train_end].dropna(subset=[f"y_{h}"])
-        _save(LightGBMModel().fit(old[inputs], old[f"y_{h}"]), _past_path(market, h))
+        past = LightGBMModel().fit(old[inputs], old[f"y_{h}"])
+        _save(past, _past_path(market, h))
+        if market in confidence.MARKETS and h in confidence.DAYS and label in meta["morning"]:
+            # Limits for "how sure" come from a year that model had not seen, as in our tests.
+            unseen = data[dates >= first_day]
+            meta["confidence"][label] = confidence.cutoffs(past.clf.predict_proba(unseen[inputs])[:, 1])
         meta["past"][label] = {"trained_until": str(train_end.date()), "from": str(first_day.date()),
                                "morning": inputs is morning_feats,
                                "up_rate": float((old[f"y_{h}"] > 0).mean())}
         print(f"{market} {label}: past-predictions model trained on data until {train_end.date()}")
+    if market in confidence.MARKETS:
+        train_end, first_day = past_split(dates, 1)
+        old, unseen = data[dates <= train_end], data[dates >= first_day]
+        past = OpeningModel().fit(old[morning_feats], old["y_open"])
+        meta["opening"] = confidence.cutoffs(past.predict(unseen[morning_feats]))
+        _save(OpeningModel().fit(data[morning_feats], data["y_open"]), _opening_path(market))
+        print(f"{market} opening direction: trained")
     tmp = MODELS_DIR / f"meta_{market}.tmp"
     tmp.write_text(json.dumps(meta, indent=2))
     os.replace(tmp, _meta_path(market))
@@ -135,6 +152,7 @@ class Forecast:
     low_price: float
     high_price: float
     includes_overnight: bool
+    confidence: str | None  # high, medium or low; None where it says nothing useful
 
 
 _cache: dict = {}
@@ -151,9 +169,11 @@ def _load(kind: str, market: str):
             path = {"live": _path, "morning": _morning_path, "past": _past_path}[kind]
             labels = meta.get("morning", []) if kind == "morning" else meta["horizons"]
             models = {label: joblib.load(path(market, meta["horizons"][label])) for label in labels}
+            if kind == "morning" and meta.get("opening"):
+                models["opening"] = joblib.load(_opening_path(market))
             for m in models.values():
                 # Requests are small. One thread each keeps them quick when the computer is busy.
-                for part in (m.reg, m.clf, *m.qs):
+                for part in ([m.clf] if isinstance(m, OpeningModel) else [m.reg, m.clf, *m.qs]):
                     part.set_params(n_jobs=1)
             hit = (stamp, meta, models)
             _cache[(kind, market)] = hit
@@ -259,6 +279,8 @@ def past_predictions(symbol: str, horizon: str = "1 day", prices: pd.DataFrame |
             "direction_right": float(right[clear].mean()) if clear.any() else None,
             "simple_guess": "up" if simple_up else "down",
             "simple_right": float((went_up == simple_up)[clear].mean()) if clear.any() else None,
+            # Close to 1 means the model mostly repeats the long-run rise and says little about this share.
+            "predicted_up": float((predicted > t["start"]).mean()),
             "inside_range": float(inside.mean()),
             # Average distance from the real price, next to simply repeating the last price.
             "average_miss": float((predicted / t["actual"] - 1).abs().mean()),
@@ -286,17 +308,34 @@ def forecast(symbol: str, prices: pd.DataFrame | None = None) -> dict:
         used[label] = (model, X)
         p = model.predict(X).iloc[0]
         target = sessions[h - 1].date()
+        # Levels were tested on shares only, so an index gets none.
+        limits = meta.get("confidence", {}).get(label) if label in morning and not symbol.startswith("^") else None
         out.append(Forecast(
             horizon=label, days=h, target_date=str(target), p_up=float(p["p_up"]),
             expected_return=float(np.expm1(p["ret"])), low_return=float(np.expm1(p["q10"])),
             high_return=float(np.expm1(p["q90"])), expected_price=last_close * float(np.exp(p["ret"])),
             low_price=last_close * float(np.exp(p["q10"])), high_price=last_close * float(np.exp(p["q90"])),
             includes_overnight=label in morning,
+            confidence=str(confidence.levels([p["p_up"]], limits)[0]) if limits else None,
         ).__dict__)
     drivers = explain(*used[next(iter(used))])
     return {"symbol": symbol, "market": market, "as_of": str(last_date.date()), "last_close": last_close,
             "model": "LightGBM", "trained_on": f"{meta['n_stocks']} stocks, data until {meta['data_until']}",
-            "future_dates": [str(d.date()) for d in sessions], "forecasts": out, "drivers": drivers}
+            "future_dates": [str(d.date()) for d in sessions], "forecasts": out, "drivers": drivers,
+            "opening": _opening(symbol, meta, morning, row, str(sessions[0].date()))}
+
+
+def _opening(symbol: str, meta: dict, morning: dict, row: pd.DataFrame, day: str) -> dict | None:
+    """Whether the share should open above its last close. None if there is no model for it.
+
+    ``p_up`` is None until the markets abroad have closed, because the answer depends on them.
+    """
+    if not meta.get("opening") or symbol.startswith("^"):  # tested on shares, not on indices
+        return None
+    if "opening" not in morning:
+        return {"date": day, "p_up": None, "confidence": None}
+    p = float(morning["opening"].predict(row.reindex(columns=meta["morning_features"]))[0])
+    return {"date": day, "p_up": p, "confidence": str(confidence.levels([p], meta["opening"])[0])}
 
 
 FEATURE_LABELS = {

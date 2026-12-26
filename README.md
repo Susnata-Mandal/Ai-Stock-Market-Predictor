@@ -77,19 +77,20 @@ Full list with a try-it page: http://localhost:8000/docs
 | `/api/indices` | Nifty 50, Sensex, S&P 500, NASDAQ |
 | `/api/stocks/TCS.NS/summary` | Last price and key numbers |
 | `/api/stocks/TCS.NS/prices?period=1Y` | Prices and indicators |
-| `/api/stocks/TCS.NS/forecast` | Prediction for 1 day, 1 week, 1 month and 3 months |
+| `/api/stocks/TCS.NS/forecast` | Prediction for 1 day, 1 week, 1 month and 3 months, and `opening` for Indian shares |
 | `/api/stocks/TCS.NS/past?days=1` | Last year's predictions next to the real prices (`days`: 1, 5, 21 or 63) |
 | `/api/stocks/TCS.NS/news` | Headlines, their mood, and `alert` when recent news is strongly one-sided |
 | `/api/stocks/TCS.NS/record?days=1` | Forecasts saved in advance, with the real result once it is known |
 | `/api/record` | How all saved forecasts have done so far |
 | `/api/report` | Results of the past-year tests |
+| `/api/report/confidence` | How often high, medium and low confidence predictions were right |
 
 **Past predictions.** `train.py` makes two models for each period. The live one learns from all
 prices. The other never sees the last year, and only that one is used for past predictions.
 
 **Forecast record.** While the API runs, it saves the day's forecasts for the Nifty 50, AAPL, NVDA,
 MSFT and GOOGL to `data/forecast_record/predictions.csv`, with the time they were made. Rows are only
-added, never changed. When the real price is known, it goes into `results.csv` beside it. On days the
+added, never changed, also after retraining: `model_trained_at` says which model made each one. When the real price is known, it goes into `results.csv` beside it. On days the
 site is not open, run `python scripts/save_forecasts.py`. Commit and push the folder the same day, so
 Git shows that the forecasts came before the results:
 
@@ -115,21 +116,21 @@ picks whichever was more common before, up or down.
 | Horizon | LightGBM direction right | Simple guess | 80% range held |
 | --- | --- | --- | --- |
 | Next day, in the morning | 54.5% | 50.8% | 79.6% |
-| Next day, in the evening | 51.9% | 50.8% | 79.5% |
-| 1 week, in the morning | 53.4% | 53.3% | 79.4% |
-| 1 week, in the evening | 53.1% | 53.3% | 79.5% |
-| 1 month | 57.1% | 56.9% | 79.8% |
-| 3 months | 61.3% | 61.3% | 78.5% |
+| Next day, in the evening | 51.9% | 50.8% | 79.6% |
+| 1 week, in the morning | 53.5% | 53.3% | 79.6% |
+| 1 week, in the evening | 53.1% | 53.3% | 79.6% |
+| 1 month | 57.1% | 56.9% | 79.6% |
+| 3 months | 61.3% | 61.3% | 78.8% |
 
 ### US stocks (120 S&P 500 stocks)
 
 | Horizon | LightGBM direction right | Simple guess | 80% range held |
 | --- | --- | --- | --- |
-| Next day, in the morning | 54.6% | 52.3% | 79.3% |
-| Next day, in the evening | 52.0% | 52.3% | 79.2% |
-| 1 week | 53.5% | 54.3% | 79.3% |
-| 1 month | 55.8% | 56.5% | 79.4% |
-| 3 months | 59.8% | 59.8% | 79.4% |
+| Next day, in the morning | 54.5% | 52.3% | 79.6% |
+| Next day, in the evening | 51.9% | 52.3% | 79.5% |
+| 1 week | 53.4% | 54.3% | 79.6% |
+| 1 month | 55.8% | 56.5% | 79.9% |
+| 3 months | 59.8% | 59.8% | 79.3% |
 
 **Morning and evening.** After India closes, the US trades through the Indian night. Before the US
 opens, Asia has already traded. The morning model also reads those moves, so it can only be used
@@ -154,7 +155,42 @@ misses by almost as much as assuming no change.
 The GRU got 51.9% on the Nifty 50 for 2024–2026, against 49.9% for the simple guess. It was tested
 before the overnight signals were added.
 
-The 80% price ranges are calibrated so that about 80% of real outcomes fall inside them.
+### Price ranges that fit each share
+
+The 80% ranges are calibrated so that about 80% of real prices fall inside them. That used to be true
+on average but not for each share: ranges were too wide for calm shares and too narrow for jumpy ones.
+The ranges are now scaled by how much each share moved per day in the last three months.
+
+| Shares whose next-day range held 77% to 83% of the time | Before | Now |
+| --- | --- | --- |
+| Nifty 50, 2021–2024 (used to choose the method) | 28 of 50 | 48 of 50 |
+| US, 2021–2024 (used to choose the method) | 50 of 120 | 101 of 120 |
+| Nifty 50, 2025–2026 (checked once) | 33 of 50 | 39 of 50 |
+| US, 2025–2026 (checked once) | 78 of 120 | 92 of 120 |
+
+This changes only the ranges, not the predicted price or the up or down direction.
+
+### Next opening and confidence (Indian shares)
+
+The stock page also says whether a share should open above or below its last close, and how sure the
+model is about the next day. Both need the overnight moves abroad, so they appear only in the hours
+before the market opens. "High" is as sure as the surest 20% of predictions in the year before,
+"medium" the next 30%, and "low" the rest.
+
+| Model right (simple guess) | High | Medium | Low | All |
+| --- | --- | --- | --- | --- |
+| Nifty 50 next close, 2019–2026 | 61.5% (49.8%) | 55.0% (50.9%) | 51.8% (51.5%) | 54.7% (51.0%) |
+| Nifty 50 next close, 2025–2026 | 57.9% (52.5%) | 53.0% (47.3%) | 52.0% (48.9%) | 53.6% (49.2%) |
+| Nifty 50 next opening, 2019–2026 | 82.5% (80.8%) | 74.6% (67.6%) | 60.5% (54.4%) | 69.2% (63.7%) |
+| Nifty 50 next opening, 2025–2026 | 77.3% (72.1%) | 64.1% (56.7%) | 54.8% (50.7%) | 61.6% (56.4%) |
+| US next close, 2025–2026 | 52.9% (54.6%) | 51.7% (50.2%) | 53.1% (51.7%) | 52.7% (52.0%) |
+| US next opening, 2025–2026 | 57.9% (55.7%) | 54.8% (53.4%) | 52.0% (51.5%) | 54.1% (53.0%) |
+
+**Not shown for US shares.** Both looked useful on 2021–2024, but in the single check on 2025–2026
+high confidence was no better than the simple guess, and the opening was barely better. The Model
+report still shows those results. The opening is not a way to make money either: by the first trade,
+the overnight news is already in the price.
+
 See `reports/` or the website's Model report page for full numbers.
 
 ## Tickers

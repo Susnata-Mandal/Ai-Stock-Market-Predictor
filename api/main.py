@@ -305,6 +305,7 @@ def stock_record(symbol: str, days: int = 1, limit: int = Query(20, ge=1, le=300
     df = df[(df["symbol"] == sym) & (df["days"] == days)].sort_values("as_of", ascending=False)
     rows = df.head(limit).astype(object)
     return {"symbol": sym, "days": days, "recorded": sym in record.recorded_symbols(),
+            "current_model": _trained_at(market_of(sym)) if fc.models_available(market_of(sym)) else None,
             "summary": record.summary(rows=df)["by_days"].get(str(days)),
             "rows": rows.where(rows.notna(), None).to_dict("records")}
 
@@ -366,6 +367,18 @@ def _cached_news(sym: str):
               "score": round(float(sc), 3)} for r, sc in zip(df.head(25).itertuples(), scores)]
     return {"symbol": sym, "summary": sentiment.summarize(df, scores),
             "alert": sentiment.news_alert(df, scores), "headlines": items}
+
+
+@app.get("/api/report/confidence")
+def report_confidence():
+    """How often high, medium and low confidence predictions were right in the past-year tests."""
+    out = {}
+    for market, universe in (("IN", "nifty50"), ("US", "sp500")):
+        f = ROOT / "reports" / f"{universe}_confidence.csv"
+        if f.exists():
+            df = pd.read_csv(f)
+            out[market] = {k: g.drop(columns="predicts").to_dict("records") for k, g in df.groupby("predicts")}
+    return out
 
 
 @app.get("/api/report")

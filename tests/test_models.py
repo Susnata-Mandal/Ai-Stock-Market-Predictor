@@ -4,6 +4,7 @@ import pytest
 
 from stockpred import evaluation as ev
 from stockpred.features import build_dataset, feature_columns, stock_features, targets
+from stockpred.features import opening_gap
 from stockpred.models import DriftBaseline, LightGBMModel, ZeroBaseline
 
 
@@ -72,3 +73,31 @@ def test_walk_forward_and_scores(panel):
     daily = ev.backtest(preds, "LightGBM")
     perf = ev.performance(daily["strategy"])
     assert perf["max_drawdown"] <= 0
+
+
+def test_opening_gap_skips_ex_dividend_days(prices):
+    df = prices.copy()
+    df["Adj Close"] = df["Close"]
+    df.iloc[:10, df.columns.get_loc("Adj Close")] *= 0.98  # a 2% dividend goes ex on day 10
+    gap = opening_gap(df)
+    assert np.isnan(gap.iloc[9]) and np.isnan(gap.iloc[-1])
+    assert np.isclose(gap.iloc[3], np.log(df["Open"].iloc[4] / df["Close"].iloc[3]))
+
+
+def test_range_fits_calm_and_jumpy_shares():
+    """One share moves four times as much as the other: both ranges should hold about 80%."""
+    rng = np.random.default_rng(0)
+    days = pd.bdate_range("2015-01-01", periods=1500, name="Date")
+    size = {"CALM": 0.005, "JUMPY": 0.02}
+    X = pd.concat({s: pd.DataFrame({"vol_63": v, "x": rng.normal(size=len(days))}, index=days)
+                   for s, v in size.items()}, names=["symbol"]).swaplevel().sort_index()
+    y = pd.Series(rng.normal(size=len(X)), index=X.index) * X["vol_63"]
+    train = X.index.get_level_values("Date") < days[1000]
+    m = LightGBMModel(n_estimators=20, min_child_samples=50).fit(X[train], y[train])
+    p = m.predict(X[~train])
+    held = ((y[~train] >= p["q10"]) & (y[~train] <= p["q90"])).groupby(level="symbol").mean()
+    assert held.between(0.74, 0.86).all()
+    width = (p["q90"] - p["q10"]).groupby(level="symbol").mean()
+    assert 3 < width["JUMPY"] / width["CALM"] < 5
+    del m.scale_typical  # a model saved before ranges were scaled gives its band as it is
+    assert np.allclose(m.predict(X[~train])["q90"], p["q90"] / X[~train]["vol_63"])

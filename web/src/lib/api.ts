@@ -32,15 +32,22 @@ export type Prices = {
   indicators: Record<string, (number | null)[]>;
 };
 
+export type Level = "high" | "medium" | "low";
+
+/** p_up is null until markets abroad have closed. */
+export type Opening = { date: string; p_up: number | null; confidence: Level | null };
+
 export type Forecast = {
   horizon: string; days: number; target_date: string; p_up: number;
   expected_return: number; low_return: number; high_return: number;
   expected_price: number; low_price: number; high_price: number; includes_overnight: boolean;
+  /** Only for the next day, and only once overnight moves abroad are known. */
+  confidence: Level | null;
 };
 
 export type ForecastResponse = {
   symbol: string; market: string; as_of: string; last_close: number; model: string;
-  trained_on: string; future_dates: string[]; forecasts: Forecast[];
+  trained_on: string; future_dates: string[]; forecasts: Forecast[]; opening: Opening | null;
   drivers: { feature: string; label: string; value: number | null; effect: number }[];
 };
 
@@ -53,17 +60,17 @@ export type Past = {
   /** null when the predicted change was too small to call up or down. */
   direction_right: (boolean | null)[];
   summary: {
-    n: number; n_clear: number; direction_right: number | null; simple_guess: "up" | "down"; simple_right: number | null;
+    n: number; n_clear: number; direction_right: number | null; simple_guess: "up" | "down"; simple_right: number | null; predicted_up: number;
     inside_range: number; average_miss: number; no_change_miss: number;
   };
 };
 
 /** Forecasts saved before the result was known. The result fields are null until that day has passed. */
 export type SavedForecasts = {
-  symbol: string; days: number; recorded: boolean;
+  symbol: string; days: number; recorded: boolean; current_model: string | null;
   summary: { saved: number; finished: number; clear: number; direction_right: number | null; inside_range: number | null } | null;
   rows: {
-    as_of: string; made_at: string; target_date: string; last_close: number; predicted: number; low: number; high: number;
+    as_of: string; made_at: string; model_trained_at: string; target_date: string; last_close: number; predicted: number; low: number; high: number;
     result_date: string | null; actual: number | null; direction_right: boolean | null; inside_range: boolean | null;
   }[];
 };
@@ -81,3 +88,10 @@ export type ReportEntry = {
   backtest?: Record<string, string | number>[];
 };
 export type Report = Record<string, ReportEntry>;
+
+/** Past-year test results by how sure the model was. "close" is the next closing price, "opening" the next opening price. */
+export type LevelResult = {
+  level: Level | "all"; n: number; right: number; simple_right: number; share: number; worst_year: number;
+  recent_right: number; recent_simple_right: number; years: string;
+};
+export type ConfidenceReport = Partial<Record<string, Record<"close" | "opening", LevelResult[]>>>;
