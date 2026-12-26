@@ -39,7 +39,7 @@ source .venv/bin/activate              # Windows: .venv\Scripts\activate
 pip install -r requirements-dev.txt
 
 python scripts/train.py --market IN               # about 5 minutes
-python scripts/train.py --market US --limit 120   # about 15 minutes
+python scripts/train.py --market US --limit 120   # about 10 minutes
 
 uvicorn api.main:app --reload          # API on http://localhost:8000 (docs at /docs)
 
@@ -105,24 +105,54 @@ models were trained on, to `data/news/headlines.db`. On days the site is not ope
 `python scripts/save_news.py`. Keep a copy of that file: it is not in Git and cannot be
 downloaded again later. Set `SAVE_NEWS=0` to turn saving off.
 
-## Results so far (Nifty 50, walk-forward, test years 2018–2026)
+## Results so far (walk-forward, test years 2018–2026)
 
-| Horizon | Best model | Direction right | Baseline | Note |
-| --- | --- | --- | --- | --- |
-| Next day | GRU (2024–26) | 51.9% | 49.9% | Small but real edge; trading on it beat cash but not buy-and-hold |
-| Next day | LightGBM | 51.1% | 50.9% | Ranks winners above losers slightly (rank IC 0.03) |
-| 1 month | LightGBM | 55.5% | 56.9% (always up) | Forecasts correlate with outcomes (0.09); the baseline wins on hit rate because stocks rise more often than fall |
+Every year is predicted by a model trained only on the years before it. The simple guess always
+picks whichever was more common before, up or down.
 
-### US stocks (120 S&P 500 stocks, walk-forward, 2018–2026)
+### Nifty 50
 
 | Horizon | LightGBM direction right | Simple guess | 80% range held |
 | --- | --- | --- | --- |
-| Next day | 50.4% | 52.3% | 79.2% |
-| 1 week | 52.6% | 54.3% | 80.0% |
-| 1 month | 53.9% | 56.5% | 79.6% |
-| 3 months | 57.3% | 59.8% | 79.4% |
+| Next day, in the morning | 54.5% | 50.8% | 79.6% |
+| Next day, in the evening | 51.9% | 50.8% | 79.5% |
+| 1 week, in the morning | 53.4% | 53.3% | 79.4% |
+| 1 week, in the evening | 53.1% | 53.3% | 79.5% |
+| 1 month | 57.1% | 56.9% | 79.8% |
+| 3 months | 61.3% | 61.3% | 78.5% |
 
-On US stocks the model is worse than the simple guess at calling the direction. Only its price ranges are reliable.
+### US stocks (120 S&P 500 stocks)
+
+| Horizon | LightGBM direction right | Simple guess | 80% range held |
+| --- | --- | --- | --- |
+| Next day, in the morning | 54.6% | 52.3% | 79.3% |
+| Next day, in the evening | 52.0% | 52.3% | 79.2% |
+| 1 week | 53.5% | 54.3% | 79.3% |
+| 1 month | 55.8% | 56.5% | 79.4% |
+| 3 months | 59.8% | 59.8% | 79.4% |
+
+**Morning and evening.** After India closes, the US trades through the Indian night. Before the US
+opens, Asia has already traded. The morning model also reads those moves, so it can only be used
+once they are over. The site switches to it by itself. On the Nifty 50, what it predicts is
+the opening jump (correlation 0.30). It says nothing about the rest of the day after the opening
+(correlation 0.00), and nobody can still buy at the previous close to earn that jump. The pretend trading in the
+Model report therefore uses the evening model, which did not beat buying and holding.
+
+**How the model was tuned.** Settings and signals were compared on 2021–2024 only. Then the old
+and new versions were compared once on 2025–2026:
+
+| Next day, 2025–2026 | Old | New, morning | Always up |
+| --- | --- | --- | --- |
+| Nifty 50 | 50.9% | 53.7% | 49.2% |
+| US | 50.3% | 52.7% | 52.0% |
+
+Training longer (1,000 trees) made results worse, because the model learned noise. The best one is
+smaller than before. Beyond one day the new model is about level with the simple guess or a little
+below it. The size of daily moves is still mostly unpredictable: on average the predicted price
+misses by almost as much as assuming no change.
+
+The GRU got 51.9% on the Nifty 50 for 2024–2026, against 49.9% for the simple guess. It was tested
+before the overnight signals were added.
 
 The 80% price ranges are calibrated so that about 80% of real outcomes fall inside them.
 See `reports/` or the website's Model report page for full numbers.

@@ -65,7 +65,7 @@ function PastChart({ past, currency }: { past: Past; currency: string }) {
         </div>
       </div>
       <p className="mt-1 max-w-3xl text-sm text-slate-400">
-        Each yellow point was predicted {past.horizon} earlier. The model used here was trained only on data until {day(past.trained_until)}, so it had not seen any of these days.
+        Each yellow point was predicted from the closing price {past.horizon} earlier. The model used here was trained only on data until {day(past.trained_until)}, so it had not seen any of these days.
         {past.includes_overnight && " It also used how foreign markets moved overnight, which is known in the morning before this market opens."}
       </p>
       <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-xs text-slate-300">
