@@ -42,7 +42,7 @@ export default function DayInIndia({ tests }: { tests?: { model: number; evening
         <div className="relative h-44 min-w-[44rem]">
           <div className="absolute inset-x-0 top-16 h-14 rounded-lg bg-raised" />
           {open.map(([name, a, b, home]) => (
-            <div key={name} className={`absolute top-16 flex h-14 items-center overflow-hidden rounded-lg px-3 text-sm font-semibold ${home ? "bg-ink text-page" : "bg-[#ffab1a] text-[#1e1329]"}`}
+            <div key={name} className={`absolute top-16 flex h-14 items-center overflow-hidden rounded-lg px-3 text-sm font-semibold ${home ? "bg-ink text-page" : "bg-[#ffab1a] text-[#0a1f17]"}`}
               style={{ left: at(a), width: wide(a, b) }} title={`${name}: ${clock(a)} to ${clock(b)}`}>
               <span className="num whitespace-nowrap">{name} trades, {clock(a)} to {clock(b)}</span>
             </div>

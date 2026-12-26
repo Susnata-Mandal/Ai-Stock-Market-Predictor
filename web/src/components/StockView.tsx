@@ -99,7 +99,7 @@ export default function StockView({ symbol }: { symbol: string }) {
   ];
 
   return (
-    <div className="mx-auto w-full max-w-7xl space-y-14 px-4 py-10 sm:px-6">
+    <div className="sheet mx-auto w-full max-w-7xl space-y-14 px-4 py-10 sm:px-6">
       <section className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <div className="flex items-center gap-2 text-sm text-muted">

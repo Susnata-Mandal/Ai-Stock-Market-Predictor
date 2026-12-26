@@ -60,7 +60,7 @@ export default function StockShelf({ scene, flat, stocks, total, market, onMarke
       if (e.key === "ArrowLeft") { e.preventDefault(); go(-1); }
     }}>
       <div className="over3d max-w-[25rem]">
-        <h2 className="headline">Pull a stock off the shelf</h2>
+        <h2 className="headline">Pull a stock off the <em>shelf</em></h2>
         <p className="short:text-sm mt-3 text-soft">Green rose on the last trading day and red fell. A stronger colour means a bigger move.</p>
         <div className="mt-4 inline-flex rounded-lg border border-line bg-surface p-1" role="group" aria-label="Market">
           {MARKETS.map(([m, name]) => (

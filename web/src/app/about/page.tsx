@@ -10,9 +10,9 @@ const steps = [
 
 export default function Page() {
   return (
-    <div className="mx-auto w-full max-w-4xl space-y-8 px-4 py-10 sm:px-6">
+    <div className="sheet mx-auto w-full max-w-4xl space-y-8 px-4 py-10 sm:px-6">
       <div className="space-y-3">
-        <h1 className="headline">About this project</h1>
+        <h1 className="headline">About this <em>project</em></h1>
         <p className="text-muted">
           A college project that forecasts Indian and US stocks for the next day, week, month and three months, and
           reports its accuracy honestly.
